@@ -1,0 +1,10 @@
+{
+  "id": "echo-game",
+  "name": "Echo Game",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "tickRate": 30,
+  "content": "family",
+  "server": "server.js",
+  "controls": "controls.js"
+}

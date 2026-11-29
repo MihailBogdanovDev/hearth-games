@@ -1,0 +1,25 @@
+# Ad-hoc signed macOS builds + per-user NSIS installer (docs/28 §Components "Desktop shell").
+# Real distribution needs an Apple Developer ID + notarization, and a Windows code-signing cert: issue #41.
+# appId is a placeholder: the real domain/product name is still TBD.
+appId: party.hearth.app
+productName: Hearth
+directories:
+  app: app          # the staged copy made by scripts/stage.js (main.js + platform/ shared/ games/ + prod node_modules)
+  output: dist
+  buildResources: build   # icon.png (1024px, from the iOS app icon) - converted to .icns/.ico by electron-builder
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]   # two dmgs (one per CPU), not universal: half the size each, no lipo step to break
+  identity: "-"            # ad-hoc signature: Apple Silicon refuses a completely unsigned app as "damaged"
+  hardenedRuntime: false   # hardened runtime needs a real identity + entitlements; pointless ad-hoc
+  gatekeeperAssess: false  # the assessment would fail for an ad-hoc signature
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false        # per-user install: no admin prompt
+  allowToChangeInstallationDirectory: true
+  artifactName: "Hearth-Setup-${version}.${ext}"   # no spaces: friendlier in URLs and shells
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

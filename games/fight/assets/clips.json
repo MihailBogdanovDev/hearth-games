@@ -1,0 +1,511 @@
+{
+ "FT_Idle": {
+  "dur": 2.967,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Step_Fwd": {
+  "dur": 1,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Step_Back": {
+  "dur": 0.867,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Step_R": {
+  "dur": 1.033,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Step_L": {
+  "dur": 1.033,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Jab": {
+  "dur": 1.033,
+  "loop": false,
+  "root": "inplace",
+  "impact": 17
+ },
+ "FT_Cross": {
+  "dur": 0.867,
+  "loop": false,
+  "root": "inplace",
+  "impact": 11
+ },
+ "FT_Hook_Lead": {
+  "dur": 1.267,
+  "loop": false,
+  "root": "inplace",
+  "impact": 19
+ },
+ "FT_Hook_Rear": {
+  "dur": 1,
+  "loop": false,
+  "root": "inplace",
+  "impact": 15
+ },
+ "FT_Upper_Lead": {
+  "dur": 1.133,
+  "loop": false,
+  "root": "inplace",
+  "impact": 21
+ },
+ "FT_Upper_Rear": {
+  "dur": 1.133,
+  "loop": false,
+  "root": "inplace",
+  "impact": 21
+ },
+ "FT_Body_Jab": {
+  "dur": 1.067,
+  "loop": false,
+  "root": "inplace",
+  "impact": 14
+ },
+ "FT_Kick_Low": {
+  "dur": 1.5,
+  "loop": false,
+  "root": "inplace",
+  "impact": 18
+ },
+ "FT_Kick_Body": {
+  "dur": 1.6,
+  "loop": false,
+  "root": "inplace",
+  "impact": 20
+ },
+ "FT_Kick_High": {
+  "dur": 2,
+  "loop": false,
+  "root": "inplace",
+  "impact": 21
+ },
+ "FT_Block_High": {
+  "dur": 1.767,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Block_Low": {
+  "dur": 1.6,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_L": {
+  "dur": 0.767,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_R": {
+  "dur": 0.833,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_F": {
+  "dur": 0.8,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_Big_F": {
+  "dur": 1.3,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Body": {
+  "dur": 1.2,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Rocked": {
+  "dur": 2.433,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -1.446,
+   0
+  ]
+ },
+ "FT_Dazed_Loop": {
+  "dur": 4.267,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Knockdown": {
+  "dur": 2.133,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -1.01,
+   -0.176
+  ]
+ },
+ "FT_KO_Back": {
+  "dur": 3.067,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -1.079,
+   -0.931
+  ]
+ },
+ "FT_Get_Up": {
+  "dur": 2.7,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0.022,
+   0.04
+  ]
+ },
+ "FT_Win": {
+  "dur": 4.5,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Lose": {
+  "dur": 4.767,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Pivot_L": {
+  "dur": 1.267,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0.185,
+   0.636
+  ]
+ },
+ "FT_Pivot_R": {
+  "dur": 0.967,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0.272,
+   -0.448
+  ]
+ },
+ "FT_Kick_Round": {
+  "dur": 1.667,
+  "loop": false,
+  "root": "inplace",
+  "impact": 25
+ },
+ "FT_Kick_Side": {
+  "dur": 1.6,
+  "loop": false,
+  "root": "inplace",
+  "impact": 19
+ },
+ "FT_Teep": {
+  "dur": 2.167,
+  "loop": false,
+  "root": "inplace",
+  "impact": 38
+ },
+ "FT_Body_Hook": {
+  "dur": 1.9,
+  "loop": false,
+  "root": "inplace",
+  "impact": 27
+ },
+ "FT_Knee": {
+  "dur": 2.267,
+  "loop": false,
+  "root": "inplace",
+  "impact": 28
+ },
+ "FT_Elbow": {
+  "dur": 1.667,
+  "loop": false,
+  "root": "inplace",
+  "impact": 34
+ },
+ "FT_Block_High_L": {
+  "dur": 1.533,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Block_High_R": {
+  "dur": 1.7,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Dodge_Back": {
+  "dur": 2.233,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Dodge_Fwd": {
+  "dur": 2.333,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_Med_L": {
+  "dur": 1.067,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_Med_R": {
+  "dur": 1,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Head_Big_L": {
+  "dur": 1.633,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0,
+   0
+  ]
+ },
+ "FT_Hit_Head_Big_R": {
+  "dur": 1.567,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0,
+   0
+  ]
+ },
+ "FT_Hit_Ribs": {
+  "dur": 1,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Body_Big": {
+  "dur": 1.4,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Hit_Upper": {
+  "dur": 1.667,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -1.082,
+   0
+  ]
+ },
+ "FT_Sweep_Fall": {
+  "dur": 2.5,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -0.657,
+   -0.138
+  ]
+ },
+ "FT_KO_Front": {
+  "dur": 3.367,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0.87,
+   -0.991
+  ]
+ },
+ "FT_Fall_Over": {
+  "dur": 2.267,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -0.835,
+   -0.589
+  ]
+ },
+ "FT_Throw_Pair_A": {
+  "dur": 6.667,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   -0.476,
+   -4.218
+  ],
+  "pair": {
+   "dx": 3.915,
+   "dyaw": -2.928,
+   "dz": 1.574,
+   "fit": {
+    "dx": 4.3,
+    "dyaw": -3.07,
+    "dz": 1.7
+   },
+   "mate": "FT_Throw_Pair_B"
+  }
+ },
+ "FT_Throw_Pair_B": {
+  "dur": 6.667,
+  "loop": false,
+  "root": "start",
+  "travel": [
+   0.598,
+   0.999
+  ],
+  "pair": {
+   "dx": 3.492,
+   "dyaw": 2.928,
+   "dz": 2.369,
+   "fit": {
+    "dx": 4.17,
+    "dyaw": 3.07,
+    "dz": 2
+   },
+   "mate": "FT_Throw_Pair_A"
+  }
+ },
+ "FT_Taunt": {
+  "dur": 1.633,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Flex": {
+  "dur": 3.867,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Jump_Up": {
+  "dur": 0.4,
+  "loop": false,
+  "root": "inplace",
+  "stripY": true
+ },
+ "FT_Jump_InPlace": {
+  "dur": 0.733,
+  "loop": false,
+  "root": "inplace",
+  "stripY": true
+ },
+ "FT_Fall_Idle": {
+  "dur": 0.7,
+  "loop": true,
+  "root": "inplace",
+  "stripY": true
+ },
+ "FT_Land": {
+  "dur": 0.967,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FT_Air_Kick": {
+  "dur": 0.733,
+  "loop": false,
+  "root": "inplace",
+  "impact": 18,
+  "stripY": true
+ },
+ "FT_Flip_Kick": {
+  "dur": 1.1,
+  "loop": false,
+  "root": "inplace",
+  "impact": 25,
+  "stripY": true
+ },
+ "FT_Launched": {
+  "dur": 0.667,
+  "loop": false,
+  "root": "inplace",
+  "stripY": true
+ },
+ "FT_Juggle_Float": {
+  "dur": 1.8,
+  "loop": true,
+  "root": "inplace",
+  "stripY": true
+ },
+ "FT_Flying_Kick": {
+  "dur": 1.133,
+  "loop": false,
+  "root": "inplace",
+  "impact": 11
+ },
+ "FT_Kick_Spin": {
+  "dur": 1.267,
+  "loop": false,
+  "root": "inplace",
+  "impact": 19
+ },
+ "FT_Flying_Knee": {
+  "dur": 1.467,
+  "loop": false,
+  "root": "inplace",
+  "impact": 16
+ },
+ "FT_Butterfly_Kick": {
+  "dur": 1.1,
+  "loop": false,
+  "root": "inplace",
+  "impact": 17
+ },
+ "FT_Punch_Combo4": {
+  "dur": 1.333,
+  "loop": false,
+  "root": "inplace",
+  "impact": 9
+ },
+ "FT_Punch_Combo8": {
+  "dur": 1.833,
+  "loop": false,
+  "root": "inplace",
+  "impact": 50
+ },
+ "FT_Palm_Push": {
+  "dur": 1.7,
+  "loop": false,
+  "root": "inplace",
+  "impact": 40
+ },
+ "FT_Throw_Obj": {
+  "dur": 1.267,
+  "loop": false,
+  "root": "inplace",
+  "impact": 18
+ },
+ "FT_Run": {
+  "dur": 0.7,
+  "loop": true,
+  "root": "inplace"
+ },
+ "FT_Backflip_Upper": {
+  "dur": 1.667,
+  "loop": false,
+  "root": "inplace",
+  "impact": 29
+ },
+ "HIT_Leg": {
+  "dur": 0.333,
+  "loop": false,
+  "root": "inplace",
+  "additive": true
+ },
+ "HIT_Block": {
+  "dur": 0.2,
+  "loop": false,
+  "root": "inplace",
+  "additive": true
+ },
+ "CTR_Stance": {
+  "dur": 1.2,
+  "loop": true,
+  "root": "inplace"
+ },
+ "AIR_Hit": {
+  "dur": 0.5,
+  "loop": false,
+  "root": "inplace"
+ },
+ "WALL_Splat": {
+  "dur": 0.4,
+  "loop": false,
+  "root": "inplace"
+ },
+ "FIST": {
+  "dur": 0.033,
+  "loop": false,
+  "root": "inplace"
+ }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Sofa Speedway FINAL LAP stinger, Arcade Night look (2 s, transparent). A chequered ribbon wipes across,
+     FINAL LAP slams in as neon tube type with speed lines. No full-frame flash. Fonts: HyperFrames-bundled
+     Archivo Black and Oswald (SIL OFL). Rendered to games/racer/assets/fx/finallap.webm (see ../README.md). -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1280, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      :root { --navy: #0a1738; --aqua: #46e3e8; --pink: #ff3d8b; --amber: #ffb43b; --cream: #fff1d0; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1280px; height: 720px; overflow: hidden; background: transparent; }
+      #root { position: absolute; inset: 0; font-family: "Archivo Black", sans-serif; }
+      .chk { background: repeating-conic-gradient(var(--cream) 0 25%, var(--navy) 0 50%) 0 0 / 44px 44px; }
+      #fl-fx { position: absolute; inset: 0; overflow: hidden; }
+      #fl-stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
+      #fl-band { position: absolute; left: -200px; top: 250px; width: 1680px; height: 220px; background: rgba(10,23,56,.82); transform: skewX(-12deg); border-top: 5px solid var(--aqua); border-bottom: 5px solid var(--pink); box-shadow: 0 0 26px rgba(70,227,232,.5); }
+      .ribbon { position: absolute; left: -200px; width: 1680px; height: 44px; box-shadow: 0 0 18px rgba(255,61,139,.5); }
+      #fl-rib-t { top: 190px; } #fl-rib-b { top: 486px; }
+      .word { position: absolute; left: 0; width: 1280px; text-align: center; line-height: 1; transform-origin: 50% 50%; }
+      #fl-sub { top: 262px; font-family: "Oswald", sans-serif; font-weight: 700; font-size: 50px; letter-spacing: 30px; color: var(--amber); text-shadow: 0 0 10px var(--amber), 0 0 26px var(--amber); }
+      #fl-main { top: 318px; font-size: 150px; letter-spacing: 2px; color: var(--cream); text-shadow: 0 0 8px var(--cream), 0 0 26px var(--pink), 0 0 56px var(--pink), 0 0 100px rgba(255,61,139,.7); }
+      #fl-lines { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
+      .line { position: absolute; height: 4px; border-radius: 2px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="1280" data-height="720">
+      <div id="fl-fx" class="clip" data-start="0" data-duration="2" data-track-index="0" data-layout-allow-overflow data-layout-allow-overlap>
+        <div id="fl-lines"></div>
+        <div id="fl-stage">
+          <div id="fl-band"></div>
+          <div id="fl-rib-t" class="ribbon chk"></div>
+          <div id="fl-rib-b" class="ribbon chk"></div>
+          <div id="fl-sub" class="word">LAST ONE</div>
+          <div id="fl-main" class="word">FINAL LAP</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const F = 1 / 30;
+      let seed = 47;
+      const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const host = document.getElementById("fl-lines");
+      const COLS = ["#46e3e8", "#ff3d8b", "#ffb43b", "#fff1d0"];
+      for (let i = 0; i < 22; i++) {
+        const l = document.createElement("div");
+        l.className = "line";
+        const w = 220 + rnd() * 420, y = 60 + rnd() * 600;
+        l.style.cssText = "left:1300px; top:" + y + "px; width:" + w + "px; background:" + COLS[i % 4] + "; box-shadow: 0 0 10px " + COLS[i % 4];
+        host.appendChild(l);
+        tl.fromTo(l, { x: 0, opacity: 0.9 }, { x: -(1700 + w), opacity: 0, duration: 0.55 + rnd() * 0.3, ease: "power2.in" }, 0.05 + rnd() * 0.5);
+      }
+      // chequered ribbon wipe: the band and ribbons sweep in, the ribbons keep scrolling
+      tl.fromTo("#fl-band", { x: 1800 }, { x: 0, duration: 0.3, ease: "power4.out" }, 0);
+      tl.fromTo("#fl-rib-t", { x: 1800 }, { x: 0, duration: 0.3, ease: "power4.out" }, 0.04);
+      tl.fromTo("#fl-rib-b", { x: -1800 }, { x: 0, duration: 0.3, ease: "power4.out" }, 0.04);
+      tl.fromTo("#fl-rib-t", { backgroundPositionX: 0 }, { backgroundPositionX: -440, duration: 2, ease: "none" }, 0);
+      tl.fromTo("#fl-rib-b", { backgroundPositionX: 0 }, { backgroundPositionX: 440, duration: 2, ease: "none" }, 0);
+      // slam: oversized to size, with a short shake
+      tl.fromTo("#fl-main", { scale: 3, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.2, ease: "expo.out" }, 0.18);
+      tl.fromTo("#fl-sub", { y: -30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: "power3.out" }, 0.34);
+      tl.to("#fl-stage", { x: 12, y: -8, duration: F }, 0.4);
+      tl.to("#fl-stage", { x: -9, y: 5, duration: F }, 0.4 + F);
+      tl.to("#fl-stage", { x: 4, y: -2, duration: F }, 0.4 + 2 * F);
+      tl.to("#fl-stage", { x: 0, y: 0, duration: F }, 0.4 + 3 * F);
+      // neon tube flicker on the title (glyph opacity dip, not a frame flash)
+      tl.to("#fl-main", { opacity: 0.6, duration: 0.04 }, 0.56);
+      tl.to("#fl-main", { opacity: 1, duration: 0.04 }, 0.6);
+      tl.fromTo("#fl-main", { scale: 1 }, { scale: 1.04, duration: 1, ease: "sine.out", immediateRender: false }, 0.64);
+      // exit
+      tl.to(["#fl-main", "#fl-sub"], { opacity: 0, duration: 0.25, ease: "power2.in" }, 1.7);
+      tl.to("#fl-band", { x: -1800, duration: 0.3, ease: "power3.in" }, 1.7);
+      tl.to("#fl-rib-t", { x: -1800, duration: 0.3, ease: "power3.in" }, 1.7);
+      tl.to("#fl-rib-b", { x: 1800, duration: 0.3, ease: "power3.in" }, 1.7);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

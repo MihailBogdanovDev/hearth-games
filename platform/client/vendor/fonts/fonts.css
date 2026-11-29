@@ -1,0 +1,5 @@
+/* Arcade Night fonts — vendored, Latin subset, SIL OFL 1.1 (see OFL-*.txt, CREDITS.md). Offline-safe: no CDN. */
+@font-face { font-family:"Monoton"; src:url("/vendor/fonts/Monoton-Regular.woff2") format("woff2"); font-weight:400; font-display:swap; }
+@font-face { font-family:"Bungee"; src:url("/vendor/fonts/Bungee-Regular.woff2") format("woff2"); font-weight:400; font-display:swap; }
+@font-face { font-family:"Rajdhani"; src:url("/vendor/fonts/Rajdhani-Medium.woff2") format("woff2"); font-weight:500; font-display:swap; }
+@font-face { font-family:"Rajdhani"; src:url("/vendor/fonts/Rajdhani-Bold.woff2") format("woff2"); font-weight:700; font-display:swap; }

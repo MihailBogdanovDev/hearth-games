@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Hearth Controller",
+  "short_name": "Hearth",
+  "description": "Your phone is the gamepad for Hearth couch co-op games on the big screen.",
+  "start_url": "./?app=1",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0A1738",
+  "theme_color": "#0A1738",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

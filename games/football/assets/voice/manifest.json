@@ -1,0 +1,520 @@
+{
+  "voice": {
+    "id": "onwK4e9ZLuTAKqWW03F9",
+    "name": "Daniel - Steady Broadcaster"
+  },
+  "model": "eleven_v4",
+  "lines": {
+    "kickoff": [
+      {
+        "id": "kickoff-01",
+        "file": "kickoff-01.mp3",
+        "dur": 2.38
+      },
+      {
+        "id": "kickoff-02",
+        "file": "kickoff-02.mp3",
+        "dur": 4.47
+      },
+      {
+        "id": "kickoff-03",
+        "file": "kickoff-03.mp3",
+        "dur": 3.89
+      },
+      {
+        "id": "kickoff-04",
+        "file": "kickoff-04.mp3",
+        "dur": 4.55
+      },
+      {
+        "id": "kickoff-05",
+        "file": "kickoff-05.mp3",
+        "dur": 4.7
+      },
+      {
+        "id": "kickoff-07",
+        "file": "kickoff-07.mp3",
+        "dur": 3.11
+      },
+      {
+        "id": "kickoff-08",
+        "file": "kickoff-08.mp3",
+        "dur": 2.53
+      }
+    ],
+    "golden": [
+      {
+        "id": "golden-01",
+        "file": "golden-01.mp3",
+        "dur": 3.34
+      },
+      {
+        "id": "golden-02",
+        "file": "golden-02.mp3",
+        "dur": 4.39
+      },
+      {
+        "id": "golden-03",
+        "file": "golden-03.mp3",
+        "dur": 3.66
+      }
+    ],
+    "chain": [
+      {
+        "id": "chain-01",
+        "file": "chain-01.mp3",
+        "dur": 5.83
+      },
+      {
+        "id": "chain-02",
+        "file": "chain-02.mp3",
+        "dur": 4.31
+      },
+      {
+        "id": "chain-03",
+        "file": "chain-03.mp3",
+        "dur": 4.62
+      },
+      {
+        "id": "chain-04",
+        "file": "chain-04.mp3",
+        "dur": 4.47
+      },
+      {
+        "id": "chain-05",
+        "file": "chain-05.mp3",
+        "dur": 3.81
+      },
+      {
+        "id": "chain-06",
+        "file": "chain-06.mp3",
+        "dur": 2.14
+      }
+    ],
+    "shot": [
+      {
+        "id": "shot-01",
+        "file": "shot-01.mp3",
+        "dur": 1.25
+      },
+      {
+        "id": "shot-02",
+        "file": "shot-02.mp3",
+        "dur": 1.33
+      },
+      {
+        "id": "shot-03",
+        "file": "shot-03.mp3",
+        "dur": 1.75
+      },
+      {
+        "id": "shot-04",
+        "file": "shot-04.mp3",
+        "dur": 1.52
+      },
+      {
+        "id": "shot-05",
+        "file": "shot-05.mp3",
+        "dur": 2.72
+      },
+      {
+        "id": "shot-06",
+        "file": "shot-06.mp3",
+        "dur": 1.33
+      },
+      {
+        "id": "shot-07",
+        "file": "shot-07.mp3",
+        "dur": 1.99
+      }
+    ],
+    "save": [
+      {
+        "id": "save-01",
+        "file": "save-01.mp3",
+        "dur": 2.06
+      },
+      {
+        "id": "save-02",
+        "file": "save-02.mp3",
+        "dur": 3.42
+      },
+      {
+        "id": "save-03",
+        "file": "save-03.mp3",
+        "dur": 3.19
+      },
+      {
+        "id": "save-04",
+        "file": "save-04.mp3",
+        "dur": 3.19
+      },
+      {
+        "id": "save-05",
+        "file": "save-05.mp3",
+        "dur": 2.46
+      },
+      {
+        "id": "save-06",
+        "file": "save-06.mp3",
+        "dur": 2.61
+      },
+      {
+        "id": "save-07",
+        "file": "save-07.mp3",
+        "dur": 2.95
+      }
+    ],
+    "goal": [
+      {
+        "id": "goal-01",
+        "file": "goal-01.mp3",
+        "dur": 2.53
+      },
+      {
+        "id": "goal-02",
+        "file": "goal-02.mp3",
+        "dur": 3.58
+      },
+      {
+        "id": "goal-03",
+        "file": "goal-03.mp3",
+        "dur": 3.42
+      },
+      {
+        "id": "goal-04",
+        "file": "goal-04.mp3",
+        "dur": 3.74
+      },
+      {
+        "id": "goal-05",
+        "file": "goal-05.mp3",
+        "dur": 3.89
+      },
+      {
+        "id": "goal-06",
+        "file": "goal-06.mp3",
+        "dur": 2.8
+      },
+      {
+        "id": "goal-07",
+        "file": "goal-07.mp3",
+        "dur": 3.19
+      },
+      {
+        "id": "goal-08",
+        "file": "goal-08.mp3",
+        "dur": 3.5
+      },
+      {
+        "id": "goal-09",
+        "file": "goal-09.mp3",
+        "dur": 3.58
+      },
+      {
+        "id": "goal-10",
+        "file": "goal-10.mp3",
+        "dur": 4
+      },
+      {
+        "id": "goal-11",
+        "file": "goal-11.mp3",
+        "dur": 2.95
+      },
+      {
+        "id": "goal-12",
+        "file": "goal-12.mp3",
+        "dur": 3.89
+      }
+    ],
+    "equaliser": [
+      {
+        "id": "equaliser-01",
+        "file": "equaliser-01.mp3",
+        "dur": 2.95
+      },
+      {
+        "id": "equaliser-02",
+        "file": "equaliser-02.mp3",
+        "dur": 2.46
+      },
+      {
+        "id": "equaliser-03",
+        "file": "equaliser-03.mp3",
+        "dur": 2.87
+      },
+      {
+        "id": "equaliser-04",
+        "file": "equaliser-04.mp3",
+        "dur": 4.23
+      }
+    ],
+    "siuu": [
+      {
+        "id": "siuu-01",
+        "file": "siuu-01.mp3",
+        "dur": 5.36
+      },
+      {
+        "id": "siuu-02",
+        "file": "siuu-02.mp3",
+        "dur": 4.55
+      },
+      {
+        "id": "siuu-03",
+        "file": "siuu-03.mp3",
+        "dur": 3.5
+      },
+      {
+        "id": "siuu-04",
+        "file": "siuu-04.mp3",
+        "dur": 3.74
+      }
+    ],
+    "near": [
+      {
+        "id": "near-01",
+        "file": "near-01.mp3",
+        "dur": 4.23
+      },
+      {
+        "id": "near-02",
+        "file": "near-02.mp3",
+        "dur": 3.81
+      },
+      {
+        "id": "near-03",
+        "file": "near-03.mp3",
+        "dur": 4.39
+      },
+      {
+        "id": "near-04",
+        "file": "near-04.mp3",
+        "dur": 2.8
+      },
+      {
+        "id": "near-05",
+        "file": "near-05.mp3",
+        "dur": 2.22
+      },
+      {
+        "id": "near-06",
+        "file": "near-06.mp3",
+        "dur": 2.87
+      },
+      {
+        "id": "near-07",
+        "file": "near-07.mp3",
+        "dur": 3.89
+      }
+    ],
+    "throw": [
+      {
+        "id": "throw-01",
+        "file": "throw-01.mp3",
+        "dur": 2.8
+      },
+      {
+        "id": "throw-02",
+        "file": "throw-02.mp3",
+        "dur": 2.06
+      },
+      {
+        "id": "throw-03",
+        "file": "throw-03.mp3",
+        "dur": 2.46
+      },
+      {
+        "id": "throw-04",
+        "file": "throw-04.mp3",
+        "dur": 1.99
+      }
+    ],
+    "stepover": [
+      {
+        "id": "stepover-01",
+        "file": "stepover-01.mp3",
+        "dur": 3.03
+      },
+      {
+        "id": "stepover-02",
+        "file": "stepover-02.mp3",
+        "dur": 3.5
+      },
+      {
+        "id": "stepover-03",
+        "file": "stepover-03.mp3",
+        "dur": 3.5
+      },
+      {
+        "id": "stepover-04",
+        "file": "stepover-04.mp3",
+        "dur": 3.34
+      }
+    ],
+    "rainbow": [
+      {
+        "id": "rainbow-01",
+        "file": "rainbow-01.mp3",
+        "dur": 2.95
+      },
+      {
+        "id": "rainbow-02",
+        "file": "rainbow-02.mp3",
+        "dur": 3.89
+      },
+      {
+        "id": "rainbow-03",
+        "file": "rainbow-03.mp3",
+        "dur": 4.31
+      },
+      {
+        "id": "rainbow-04",
+        "file": "rainbow-04.mp3",
+        "dur": 3.81
+      }
+    ],
+    "dragback": [
+      {
+        "id": "dragback-01",
+        "file": "dragback-01.mp3",
+        "dur": 2.95
+      },
+      {
+        "id": "dragback-02",
+        "file": "dragback-02.mp3",
+        "dur": 4.08
+      },
+      {
+        "id": "dragback-03",
+        "file": "dragback-03.mp3",
+        "dur": 3.03
+      },
+      {
+        "id": "dragback-04",
+        "file": "dragback-04.mp3",
+        "dur": 4.23
+      }
+    ],
+    "panna": [
+      {
+        "id": "panna-01",
+        "file": "panna-01.mp3",
+        "dur": 2.22
+      },
+      {
+        "id": "panna-02",
+        "file": "panna-02.mp3",
+        "dur": 4.94
+      },
+      {
+        "id": "panna-03",
+        "file": "panna-03.mp3",
+        "dur": 3.66
+      },
+      {
+        "id": "panna-04",
+        "file": "panna-04.mp3",
+        "dur": 3.34
+      },
+      {
+        "id": "panna-05",
+        "file": "panna-05.mp3",
+        "dur": 3.89
+      }
+    ],
+    "juggle": [
+      {
+        "id": "juggle-01",
+        "file": "juggle-01.mp3",
+        "dur": 3.58
+      },
+      {
+        "id": "juggle-02",
+        "file": "juggle-02.mp3",
+        "dur": 3.27
+      },
+      {
+        "id": "juggle-03",
+        "file": "juggle-03.mp3",
+        "dur": 3.89
+      },
+      {
+        "id": "juggle-04",
+        "file": "juggle-04.mp3",
+        "dur": 3.42
+      }
+    ],
+    "skinned": [
+      {
+        "id": "skinned-01",
+        "file": "skinned-01.mp3",
+        "dur": 2.95
+      },
+      {
+        "id": "skinned-02",
+        "file": "skinned-02.mp3",
+        "dur": 2.38
+      },
+      {
+        "id": "skinned-03",
+        "file": "skinned-03.mp3",
+        "dur": 3.11
+      },
+      {
+        "id": "skinned-04",
+        "file": "skinned-04.mp3",
+        "dur": 2.61
+      },
+      {
+        "id": "skinned-05",
+        "file": "skinned-05.mp3",
+        "dur": 4.62
+      }
+    ],
+    "wallpass": [
+      {
+        "id": "wallpass-01",
+        "file": "wallpass-01.mp3",
+        "dur": 2.06
+      },
+      {
+        "id": "wallpass-02",
+        "file": "wallpass-02.mp3",
+        "dur": 4.15
+      },
+      {
+        "id": "wallpass-03",
+        "file": "wallpass-03.mp3",
+        "dur": 4.15
+      },
+      {
+        "id": "wallpass-04",
+        "file": "wallpass-04.mp3",
+        "dur": 3.27
+      }
+    ],
+    "gamebreaker": [
+      {
+        "id": "gamebreaker-01",
+        "file": "gamebreaker-01.mp3",
+        "dur": 3.34
+      },
+      {
+        "id": "gamebreaker-02",
+        "file": "gamebreaker-02.mp3",
+        "dur": 4.08
+      },
+      {
+        "id": "gamebreaker-03",
+        "file": "gamebreaker-03.mp3",
+        "dur": 3.66
+      },
+      {
+        "id": "gamebreaker-04",
+        "file": "gamebreaker-04.mp3",
+        "dur": 4
+      }
+    ]
+  }
+}

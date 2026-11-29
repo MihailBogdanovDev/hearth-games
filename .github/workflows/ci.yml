@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scope-guard diffs the branch against its base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Scope-guard (a game/<id> PR touches only games/<id>/)
+        run: npm run scope-guard
+      - name: Lint
+        run: npm run lint
+      - name: Asset-license check (assets recorded in CREDITS.md)
+        run: npm run asset-check
+      - name: Syntax check (platform + every game)
+        run: node scripts/check-syntax.js
+      - name: Case-exact imports (macOS/Windows are case-insensitive, Linux is not)
+        run: node scripts/check-case.js
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (conformance + smoke)
+        run: npm test
+
+  os-matrix: # docs/12: the toolchain must work on every dev OS, not just Linux — on demand only (§CI budget)
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci
+      - name: Syntax check
+        run: node scripts/check-syntax.js
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+
+  relay:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Tests (core + Miniflare end-to-end)
+        run: npm test

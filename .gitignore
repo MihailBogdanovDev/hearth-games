@@ -1,0 +1,38 @@
+# deps
+node_modules/
+**/node_modules/
+
+# logs / runtime
+*.log
+npm-debug.log*
+.DS_Store
+
+# env / local
+.env
+.env.*
+!.env.example
+
+# editor
+.vscode/
+.idea/
+
+# build output (future)
+dist/
+build/
+
+# desktop app (Tauri) — Rust build output + generated code.
+# Never commit these: `target/` alone is ~2 GB. App sources live on the
+# desktop/tauri-app branch; these dirs are byproducts of `tauri dev`/`build`.
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# relay (Cloudflare Worker)
+relay/node_modules/
+relay/.wrangler/
+relay/public/
+
+# desktop app (Electron): staged platform copy, installers, deps (docs/28)
+desktop/app/
+desktop/dist/
+desktop/node_modules/
+!desktop/build/

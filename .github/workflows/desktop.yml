@@ -1,0 +1,41 @@
+name: Desktop
+
+# Builds the unsigned Electron installers (docs/28 §Components "Desktop shell") and keeps them as artifacts.
+# macOS/Windows runners cost ~10x/~1.7x a Linux minute and ate the Free plan's included Actions budget (docs/12
+# §CI budget), so this runs on demand (Actions tab → Run workflow) or on a release tag — not on every PR or push.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: npm run desktop:dist
+        env:
+          CSC_FOR_PULL_REQUEST: "true" # ad-hoc mac signature (identity "-") needs no secrets; without this PR builds ship unsigned and arm64 calls them damaged
+      - name: Verify the macOS app is signed (ad-hoc is enough; unsigned fails on Apple Silicon)
+        if: runner.os == 'macOS'
+        run: |
+          # electron-builder writes dist/mac-arm64/ and dist/mac/ (x64)
+          for app in desktop/dist/mac*/Hearth.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-desktop-${{ matrix.os }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+          retention-days: 14

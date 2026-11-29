@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Hearth controller icon — original art (simple flame on a dark tile). Full-bleed square so
+       it works as "maskable"; the flame stays inside the central 60% safe zone. -->
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="62%" r="55%">
+      <stop offset="0" stop-color="#3a2114"/>
+      <stop offset="1" stop-color="#15110c"/>
+    </radialGradient>
+    <linearGradient id="outer" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#e8663a"/>
+      <stop offset="1" stop-color="#c8432a"/>
+    </linearGradient>
+    <linearGradient id="inner" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffd27a"/>
+      <stop offset="1" stop-color="#f29a45"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <path fill="url(#outer)" d="M256 112c18 52 86 92 86 172a86 86 0 0 1-172 0c0-40 18-66 38-88 4 26 16 40 30 46-6-50 2-92 18-130z"/>
+  <path fill="url(#inner)" d="M256 230c10 30 46 48 46 88a46 46 0 0 1-92 0c0-22 10-36 22-48 2 14 8 22 16 26-2-26 2-48 8-66z"/>
+  <rect x="176" y="384" width="160" height="16" rx="8" fill="#5a3a22"/>
+</svg>

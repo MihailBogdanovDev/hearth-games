@@ -1,0 +1,23 @@
+{
+  "//": "Typecheck-only (no emit, no runtime build). We keep serving raw ESM (docs/10); TS gives us a type gate over plain .js via `// @ts-check` + JSDoc + .d.ts. Files opt in with `// @ts-check` at the top; the whole tree is parsed but only checked files are type-checked.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": [
+    "platform/**/*.js",
+    "shared/**/*",
+    "games/**/*.js",
+    "scripts/**/*.js",
+    "test/**/*.js"
+  ]
+}

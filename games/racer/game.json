@@ -1,0 +1,13 @@
+{
+  "id": "racer",
+  "name": "Sofa Speedway",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "bots": true,
+  "tickRate": 30,
+  "thumbnail": "assets/thumb.png",
+  "content": "family",
+  "server": "server.js",
+  "screen": "screen/index.js",
+  "controls": "controls.js"
+}

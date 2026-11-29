@@ -1,0 +1,3 @@
+# crew-glsl.js is shared byte for byte between games (test/crew-copies.test.js): keep LF on every checkout
+games/*/screen/crew-glsl.js text eol=lf
+games/*/screen/spring.js text eol=lf

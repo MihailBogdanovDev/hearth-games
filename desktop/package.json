@@ -1,0 +1,17 @@
+{
+  "name": "hearth-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hearth desktop shell (Electron) - runs the platform server in-process and shows the big screen fullscreen.",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "stage": "node scripts/stage.js",
+    "dist": "npm run stage && electron-builder --config electron-builder.yml --publish never"
+  },
+  "devDependencies": {
+    "electron": "44.7.2",
+    "electron-builder": "26.17.0"
+  }
+}

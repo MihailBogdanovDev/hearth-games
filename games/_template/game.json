@@ -1,0 +1,11 @@
+{
+  "id": "_template",
+  "name": "Template",
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "tickRate": 30,
+  "content": "family",
+  "server": "server.js",
+  "screen": "screen/index.js",
+  "controls": "controls.js"
+}

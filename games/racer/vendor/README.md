@@ -1,0 +1,21 @@
+# Vendored three.js (Sofa Speedway v2, docs/29 §7)
+
+`three.bundle.min.js` is **three.js r186 (npm `three@0.186.1`, MIT)** plus its `GLTFLoader` and
+`SkeletonUtils.clone` (exported as `cloneSkinned`), bundled into one ES module with no bare
+`"three"` imports so the browser can load it straight from `/games/racer/vendor/` with no CDN and
+no import map (docs/03 §4). three.js's licence text is kept at the end of the file. It is loaded
+lazily by the 3D renderer (`screen/three.js`).
+
+This game keeps its own copy (games never import each other); the build is the same recipe as
+`games/splat/vendor` and `games/football/vendor`, so the bundles are byte-identical.
+
+Rebuild (only when bumping the version), from an empty scratch folder:
+
+```bash
+npm init -y && npm i three@0.186.1 esbuild@0.25.10
+cp <repo>/games/racer/vendor/three-entry.js .
+npx esbuild three-entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=three.bundle.min.js
+(printf '/* eslint-disable */\n'; cat three.bundle.min.js) > <repo>/games/racer/vendor/three.bundle.min.js
+```
+
+Check: `node -e "import('./games/racer/vendor/three.bundle.min.js').then(m => console.log(m.REVISION))"` → `186`.

@@ -1,0 +1,147 @@
+{
+  "_about": "Couch Cup commentary script for the baked voice (games/football/tools/bake-voice.js). Original lines in a British TV-commentary register; no real people, clubs or catchphrases. Square-bracket words are Eleven v3 audio tags (delivery directions, not spoken). Ids are stable: never reuse an id for a different line, add new ones at the end of a category.",
+  "lines": {
+    "kickoff": [
+      ["kickoff-01", "[excited] And we're underway here in the cage!"],
+      ["kickoff-02", "Three-a-side, tight court, no hiding place. Here we go!"],
+      ["kickoff-03", "Off we go! Mind the walls, they bite back in here."],
+      ["kickoff-04", "The ball's rolling, and the floodlights are on. Lovely night for it."],
+      ["kickoff-05", "Kick-off! First to five, and I don't think anyone's going home early."],
+      ["kickoff-06", "Right then. Reds against Blues. Let's have it!"],
+      ["kickoff-07", "Back underway. Everything to play for."],
+      ["kickoff-08", "They get us going again from the centre spot."]
+    ],
+    "golden": [
+      ["golden-01", "[excited] All square at the death! Next goal wins it!"],
+      ["golden-02", "Golden goal, then. One moment of magic and it's over."],
+      ["golden-03", "[tense] Sudden death in the cage. Nobody blink."]
+    ],
+    "chain": [
+      ["chain-01", "Oh, this is lovely. One touch, two touch, they're making it look easy."],
+      ["chain-02", "Patient, patient. Keeping the ball beautifully."],
+      ["chain-03", "Pass and move, pass and move. That's the street way."],
+      ["chain-04", "They're stringing it together now, and the defence is chasing shadows."],
+      ["chain-05", "Look at the ball zip about! Wonderful stuff."],
+      ["chain-06", "Tiki-taka on the tarmac!"]
+    ],
+    "shot": [
+      ["shot-01", "Has a go!"],
+      ["shot-02", "[excited] Strikes it!"],
+      ["shot-03", "Lets fly from there!"],
+      ["shot-04", "Pulls the trigger!"],
+      ["shot-05", "Oh, he's caught that one sweetly!"],
+      ["shot-06", "Here's the shot!"],
+      ["shot-07", "Hits it first time!"]
+    ],
+    "save": [
+      ["save-01", "[excited] Oh, what a save!"],
+      ["save-02", "Brilliant stop! Strong wrists from the keeper."],
+      ["save-03", "Kept out! The keeper says not today."],
+      ["save-04", "Saved! Got down superbly to that."],
+      ["save-05", "Big hands, big save!"],
+      ["save-06", "[gasps] How has he kept that out?"],
+      ["save-07", "Stand up and take a bow, goalkeeper."]
+    ],
+    "goal": [
+      ["goal-01", "[shouting] GOAL! Back of the net!"],
+      ["goal-02", "[shouting] It's in! Oh, that is a beauty!"],
+      ["goal-03", "[shouting] Top corner! Absolutely unstoppable!"],
+      ["goal-04", "[shouting] GOAL! The keeper never stood a chance!"],
+      ["goal-05", "[excited] Oh, you beauty! That's a cracking finish!"],
+      ["goal-06", "[shouting] Get in there! What a strike!"],
+      ["goal-07", "[shouting] GOAL! Right into the bottom corner!"],
+      ["goal-08", "[excited] Oh, that's lovely! Cool as you like!"],
+      ["goal-09", "[shouting] And the net is bulging! What a goal!"],
+      ["goal-10", "[shouting] Off the post and in! Oh, the drama!"],
+      ["goal-11", "[excited] He's buried it! The cage is rocking!"],
+      ["goal-12", "[shouting] GOAL! You will not see a better one tonight!"]
+    ],
+    "equaliser": [
+      ["equaliser-01", "[shouting] GOAL! And we're all square!"],
+      ["equaliser-02", "[shouting] They're level! Game on!"],
+      ["equaliser-03", "[excited] The equaliser! Back from the dead!"],
+      ["equaliser-04", "[shouting] It's in! Honours even, and the place is jumping!"]
+    ],
+    "siuu": [
+      ["siuu-01", "[laughs] Oh, here it comes! The jump, the spin, the shout!"],
+      ["siuu-02", "[excited] Arms out wide, chest puffed! The whole cage joins in!"],
+      ["siuu-03", "[laughs] Now that is how you celebrate!"],
+      ["siuu-04", "Feet planted, and the crowd roars it back at him!"]
+    ],
+    "near": [
+      ["near-01", "[gasps] Oh, so close! Inches wide!"],
+      ["near-02", "Just past the post! He'll be dreaming about that one."],
+      ["near-03", "[groans] Oh! That was begging to go in!"],
+      ["near-04", "Off the woodwork! Unlucky!"],
+      ["near-05", "Whistles past the upright!"],
+      ["near-06", "Wide! Should have hit the target, that."],
+      ["near-07", "[gasps] Oh, the frame of the goal saves them!"]
+    ],
+    "throw": [
+      ["throw-01", "Keeper rolls it out, and we start again."],
+      ["throw-02", "Quick throw from the goalkeeper."],
+      ["throw-03", "Hands it on, nice and calm."],
+      ["throw-04", "The keeper sets them off again."]
+    ],
+    "fulltime_red": [
+      ["fulltime_red-01", "[excited] And that's full time! The Reds take it!"],
+      ["fulltime_red-02", "It's all over! Victory for the Reds, and they've earned it!"],
+      ["fulltime_red-03", "Final whistle! The Reds are the kings of the cage tonight!"]
+    ],
+    "fulltime_blue": [
+      ["fulltime_blue-01", "[excited] And that's full time! The Blues take it!"],
+      ["fulltime_blue-02", "It's all over! Victory for the Blues, and they've earned it!"],
+      ["fulltime_blue-03", "Final whistle! The Blues are the kings of the cage tonight!"]
+    ],
+    "stepover": [
+      ["stepover-01", "Step-over! He's sent him the wrong way!"],
+      ["stepover-02", "Oh, the feet! The defender's dizzy!"],
+      ["stepover-03", "Shows him one way, goes the other! Lovely!"],
+      ["stepover-04", "Twinkle toes! Step-over and away!"]
+    ],
+    "rainbow": [
+      ["rainbow-01", "[excited] Rainbow flick! Right over his head!"],
+      ["rainbow-02", "[laughs] Oh, the cheek of it! Flicks it over the top!"],
+      ["rainbow-03", "Up and over! That is pure street football!"],
+      ["rainbow-04", "[gasps] The rainbow! He's done that on purpose!"]
+    ],
+    "dragback": [
+      ["dragback-01", "Drag-back! Left him standing!"],
+      ["dragback-02", "Pulls it back, spins away! So smooth."],
+      ["dragback-03", "Stops dead, turns on a sixpence!"],
+      ["dragback-04", "Oh, that's clever! Drags it back and he's gone!"]
+    ],
+    "panna": [
+      ["panna-01", "[shouting] PANNA! Through the legs!"],
+      ["panna-02", "[laughs] Oh, he's nutmegged him! He won't live that down!"],
+      ["panna-03", "[excited] Between the legs! The crowd are loving it!"],
+      ["panna-04", "[shouting] Nutmeg! Oh, that is outrageous!"],
+      ["panna-05", "[laughs] Through the legs and round him! Panna!"]
+    ],
+    "juggle": [
+      ["juggle-01", "Look at this! Keepy-uppy in the middle of a match!"],
+      ["juggle-02", "Ball on a string! What control!"],
+      ["juggle-03", "Up, up, and still up! Showboating now!"],
+      ["juggle-04", "[laughs] He's juggling it! The cheek!"]
+    ],
+    "skinned": [
+      ["skinned-01", "He's skinned him! Left for dead!"],
+      ["skinned-02", "Gone past him like he wasn't there!"],
+      ["skinned-03", "[excited] Oh, he's beaten his man, and he's in!"],
+      ["skinned-04", "The defender's turned inside out!"],
+      ["skinned-05", "[laughs] He's twisted him one way, then the other, and he's gone!"]
+    ],
+    "wallpass": [
+      ["wallpass-01", "Off the wall and away!"],
+      ["wallpass-02", "One-two with the wall! The best teammate on the court!"],
+      ["wallpass-03", "Clever! Uses the cage and picks it straight back up!"],
+      ["wallpass-04", "Bang, off the boards, and he's through!"]
+    ],
+    "gamebreaker": [
+      ["gamebreaker-01", "[shouting] GAMEBREAKER! Oh, this could be trouble!"],
+      ["gamebreaker-02", "[excited] Gamebreaker's live! Defenders, hold on to something!"],
+      ["gamebreaker-03", "[shouting] The court's on fire! It's Gamebreaker time!"],
+      ["gamebreaker-04", "[excited] They've earned it! Gamebreaker, and anything goes!"]
+    ]
+  }
+}

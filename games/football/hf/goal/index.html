@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Couch Cup GOAL! stinger, street look (2 s, transparent). A short (0.12 s) pink flash, a chain-link
+     wipe, a torn poster with stencil GOAL! (lime and pink echoes), spray splats and drips. Fonts:
+     HyperFrames-bundled Archivo Black (SIL OFL). Rendered to games/football/assets/fx/goal.webm. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1280, height=720" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      :root { --night: #0a0d16; --ink: #f7f7f2; --black: #08080a; --pink: #ff2e93; --lime: #b6ff2e; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1280px; height: 720px; overflow: hidden; background: transparent; }
+      #root { position: absolute; inset: 0; font-family: "Archivo Black", sans-serif; }
+      /* chain-link fence: two crossed diagonal hatches */
+      .fence {
+        background-image:
+          repeating-linear-gradient(45deg, rgba(200,210,226,.85) 0 3px, transparent 3px 26px),
+          repeating-linear-gradient(-45deg, rgba(200,210,226,.85) 0 3px, transparent 3px 26px);
+      }
+      /* torn-poster strip: jagged top and bottom edges */
+      .torn { clip-path: polygon(0 6%, 4% 0, 9% 5%, 15% 1%, 22% 6%, 30% 0, 37% 5%, 45% 1%, 53% 6%, 61% 0, 68% 5%, 76% 1%, 84% 6%, 92% 0, 100% 5%, 100% 94%, 95% 100%, 88% 95%, 80% 100%, 72% 94%, 64% 100%, 55% 95%, 47% 100%, 38% 94%, 29% 100%, 21% 95%, 12% 100%, 5% 94%, 0 99%); }
+      /* stencil type: horizontal bridge cuts through the letters */
+      .stencil { -webkit-mask-image: linear-gradient(180deg, #000 0 36%, transparent 36% 40%, #000 40% 66%, transparent 66% 70%, #000 70%); mask-image: linear-gradient(180deg, #000 0 36%, transparent 36% 40%, #000 40% 66%, transparent 66% 70%, #000 70%); }
+      /* spray reveal: soft left-to-right mask driven by --p (0..120) */
+      .spray { --p: -20; -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1%), transparent calc(var(--p) * 1% + 18%)); mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1%), transparent calc(var(--p) * 1% + 18%)); }
+      .drip { position: absolute; width: 9px; border-radius: 0 0 5px 5px; transform-origin: 50% 0; }
+      .dot { position: absolute; border-radius: 50%; }
+      #gl-fx { position: absolute; inset: 0; overflow: hidden; }
+      #gl-flash { position: absolute; inset: 0; background: var(--pink); }
+      #gl-wipe { position: absolute; left: -300px; top: 230px; width: 1880px; height: 260px; background: rgba(10,13,22,.88); }
+      #gl-fence { position: absolute; left: -300px; top: 230px; width: 1880px; height: 260px; opacity: .3; }
+      #gl-stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; }
+      #gl-poster { position: absolute; left: 130px; top: 250px; width: 1020px; height: 220px; background: var(--ink); transform: rotate(-3deg); }
+      .gl-word { position: absolute; left: 0; top: 232px; width: 1280px; text-align: center; font-size: 230px; line-height: 1; letter-spacing: -2px; transform-origin: 50% 50%; }
+      #gl-pink { color: var(--pink); }
+      #gl-lime { color: var(--lime); }
+      #gl-main { color: var(--black); }
+      #gl-splat { position: absolute; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="1280" data-height="720">
+      <div id="gl-fx" class="clip" data-start="0" data-duration="2" data-track-index="0" data-layout-allow-overflow data-layout-allow-overlap>
+        <div id="gl-flash"></div>
+        <div id="gl-wipe"></div>
+        <div id="gl-fence" class="fence"></div>
+        <div id="gl-stage">
+          <div id="gl-poster" class="torn"></div>
+          <div id="gl-pink" class="gl-word stencil">GOAL!</div>
+          <div id="gl-lime" class="gl-word stencil">GOAL!</div>
+          <div id="gl-main" class="gl-word stencil">GOAL!</div>
+          <div id="gl-splat"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      const F = 1 / 30;
+      let seed = 11;
+      const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const host = document.getElementById("gl-splat");
+      const COLS = ["#ff2e93", "#b6ff2e", "#f7f7f2"];
+      for (let i = 0; i < 18; i++) {
+        const b = document.createElement("div");
+        b.className = "dot";
+        const s = 8 + rnd() * 16;
+        b.style.cssText = "left:" + (634 - s / 2) + "px; top:" + (354 - s / 2) + "px; width:" + s + "px; height:" + s + "px; background:" + COLS[i % 3];
+        host.appendChild(b);
+        const a = rnd() * Math.PI * 2, r = 360 + rnd() * 400;
+        tl.fromTo(b, { x: 0, y: 0, opacity: 1, scale: 0.6 }, { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.6, opacity: 0, scale: 1.1, duration: 0.9 + rnd() * 0.3, ease: "power3.out" }, 0.2);
+      }
+      for (let i = 0; i < 7; i++) {
+        const d = document.createElement("div");
+        d.className = "drip";
+        d.style.cssText = "left:" + (230 + i * 130 + rnd() * 40) + "px; top:468px; height:" + (30 + rnd() * 70) + "px; background:" + (i % 2 ? "#ff2e93" : "#b6ff2e");
+        host.appendChild(d);
+        tl.fromTo(d, { scaleY: 0 }, { scaleY: 1, duration: 0.5 + rnd() * 0.3, ease: "power2.out" }, 0.4 + i * 0.04);
+      }
+      // photosensitivity: the full-frame flash is a single 0.12 s decay at reduced opacity
+      tl.fromTo("#gl-flash", { opacity: 0.55 }, { opacity: 0, duration: 0.12, ease: "power2.out" }, 0);
+      tl.fromTo(["#gl-wipe", "#gl-fence"], { x: -1900 }, { x: 0, duration: 0.26, ease: "power4.out", stagger: 0.03 }, 0.04);
+      tl.fromTo("#gl-poster", { scale: 2, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.22, ease: "expo.out" }, 0.12);
+      tl.fromTo("#gl-main", { scale: 2.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.26, ease: "expo.out", rotation: -3 }, 0.16);
+      tl.fromTo("#gl-pink", { scale: 2.4, opacity: 0, x: 0 }, { scale: 1, opacity: 1, x: -18, y: 10, rotation: -3, duration: 0.26, ease: "expo.out" }, 0.13);
+      tl.fromTo("#gl-lime", { scale: 2.4, opacity: 0, x: 0 }, { scale: 1, opacity: 1, x: 18, y: -8, rotation: -3, duration: 0.26, ease: "expo.out" }, 0.19);
+      tl.to("#gl-stage", { x: 14, y: -8, duration: F }, 0.42);
+      tl.to("#gl-stage", { x: -10, y: 6, duration: F });
+      tl.to("#gl-stage", { x: 5, y: -2, duration: F });
+      tl.to("#gl-stage", { x: 0, y: 0, duration: F });
+      tl.fromTo("#gl-main", { scale: 1 }, { scale: 1.05, duration: 0.9, ease: "sine.out", immediateRender: false }, 0.6);
+      // exit
+      tl.fromTo("#gl-stage", { opacity: 1 }, { opacity: 0, duration: 0.3, ease: "power2.in", immediateRender: false }, 1.6);
+      tl.fromTo(["#gl-wipe", "#gl-fence"], { x: 0 }, { x: 1900, duration: 0.3, ease: "power3.in", immediateRender: false }, 1.6);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

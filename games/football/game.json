@@ -1,0 +1,13 @@
+{
+  "id": "football",
+  "name": "Couch Cup",
+  "minPlayers": 2,
+  "maxPlayers": 4,
+  "bots": true,
+  "tickRate": 30,
+  "thumbnail": "assets/thumb.png",
+  "content": "family",
+  "server": "server.js",
+  "screen": "screen/index.js",
+  "controls": "controls.js"
+}

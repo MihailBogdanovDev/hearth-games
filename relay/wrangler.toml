@@ -1,0 +1,27 @@
+# Hearth room registry + signalling + relay fallback (docs/28 §Room registry).
+# Deploy target is hearth-relay.<account>.workers.dev until the owner buys a domain (TBD); add a custom
+# domain / route here then. Live at https://hearth-relay.hearth-couch.workers.dev; CI deploys on main (.github/workflows/relay-deploy.yml, ticket R11).
+name = "hearth-relay"
+account_id = "4bda1edb7a6beb4a858f3a40e06a0d36" # not a secret
+main = "src/worker.js"
+compatibility_date = "2026-07-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[durable_objects.bindings]]
+name = "GUARD"
+class_name = "GuardDO"
+
+# The free plan only offers SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO", "GuardDO"]
+
+# Static controller (R5 fills relay/public/ with a copy step). Only the API and sockets hit the Worker first.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/ws/*"]
