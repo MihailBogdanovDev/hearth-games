@@ -30,6 +30,16 @@
   @media (orientation: landscape) { #gate h1 span { display:inline; } }
   #gate { background:linear-gradient(#0A1738 0%, #0A1E40 60%, #0B3340 100%); }
   #gate p { color:var(--muted); margin:0; font-size:17px; font-weight:700; letter-spacing:.04em; text-align:center; }
+  #gate [hidden] { display:none; }
+  /* the steps come first: the page may scroll on a small phone, and the button below offers the Home Screen */
+  #gate:has(#how:not([hidden])) { overflow-y:auto; touch-action:pan-y; justify-content:safe center; gap:12px; padding:20px 24px; }
+  #gate:has(#how:not([hidden])) #a2hsBanner { display:none; }
+  #how { width:100%; max-width:340px; padding:14px 16px; border:2px solid var(--line); border-radius:16px; background:rgba(9,16,48,.7); font-size:17px; line-height:1.35; font-weight:600; }
+  #how b { color:var(--ember); }
+  #how ol { margin:10px 0 0; padding:0; list-style:none; counter-reset:h; display:flex; flex-direction:column; gap:8px; }
+  #how li { counter-increment:h; padding-left:34px; position:relative; }
+  #how li::before { content:counter(h); position:absolute; left:0; top:-1px; width:24px; height:24px; border-radius:50%; background:var(--ember); color:#091030; font:400 13px/24px "Bungee", system-ui, sans-serif; text-align:center; }
+  #gate .tip a { color:var(--aqua); display:inline-block; padding:6px; font-size:14px; }
   /* taken out by the big screen (removed.js): over everything, the gate too */
   #removed { position:fixed; inset:0; z-index:12; display:flex; flex-direction:column; gap:22px; align-items:center; justify-content:center;
     padding:32px; background:linear-gradient(#0A1738 0%, #0A1E40 60%, #0B3340 100%); }
@@ -56,6 +66,8 @@
     #gate h1, #gate p, #gate #err { width:100%; max-width:none; margin:0; }
     #gate #code, #gate #name, #gate #go, #gate #a2hs { width:calc(50% - 6px); max-width:250px; padding:10px; }
     #gate #code { font-size:24px; }
+    #gate:has(#how:not([hidden])) { align-content:safe center; }
+    #how { max-width:512px; font-size:15px; padding:8px 14px; }
     #gate #name { font-size:20px; }
   }
 
@@ -82,7 +94,9 @@
   #admin .game small { display:block; margin-top:3px; color:var(--muted); font-weight:500; font-size:12px; text-transform:none; letter-spacing:0; }
   #admin .game .badge { color:var(--ember); font-weight:700; }
   #admin .game .go { flex:none; padding:10px 16px; border-radius:999px; background:var(--ember); color:#0A1130; font-weight:800; font-size:13px; letter-spacing:.06em; }
-  #admin .game:active { transform:scale(.98); border-color:var(--pink); box-shadow:0 0 14px var(--pink); }
+  #admin .game:disabled { border-style:dashed; color:var(--muted); } #admin .game:disabled .thumb { opacity:.45; }
+  #admin .game:disabled .go { background:transparent; border:2px solid var(--ember); color:var(--ember); }
+  #admin .game:active:not(:disabled) { transform:scale(.98); border-color:var(--pink); box-shadow:0 0 14px var(--pink); }
   #admin .bots { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   #admin .chip, #admin .addbot { padding:10px 14px; border-radius:999px; border:1px solid var(--line);
     background:var(--panel); color:var(--ink); font-size:14px; min-height:44px; }
@@ -308,13 +322,16 @@
 <body>
   <div id="gate">
     <h1>Back Alley <span>Arcade</span></h1>
-    <p>Enter the room code from the big screen.</p>
+    <div id="how" hidden><b>Your phone is only the controller.</b> The game runs on a computer or a TV connected to one.
+      <ol><li>On a computer, open <b id="howsite"></b></li><li>Press <b>Start a room</b></li><li>Scan the code on that screen with this phone, or type it here:</li></ol></div>
+    <p id="enter">Enter the room code from the big screen.</p>
     <input id="code" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters" inputmode="text" />
     <input id="name" placeholder="Your name" maxlength="12" autocomplete="off" autocapitalize="words" />
     <button id="go">Join</button>
     <div id="err"></div>
     <button id="a2hs" hidden>📲 Add to Home Screen</button>
     <p class="tip" id="server"></p>
+    <p class="tip" id="fb" hidden><a href="/feedback" target="_blank" rel="noopener">Send feedback</a></p>
     <div id="a2hsBanner" hidden><span>Get the <b>full-screen</b> gamepad: add Back Alley Arcade to your Home Screen.</span><button class="yes" id="a2hsYes">Add</button><button class="no" id="a2hsNo" aria-label="Dismiss">✕</button></div>
   </div>
   <div id="removed" hidden><p id="removedtext" role="status"></p><button id="again" type="button">Join again</button></div>
@@ -411,6 +428,11 @@
     else if (last && typeof last.code === "string" && Date.now() - last.at < 12 * 3600e3) $("code").value = last.code.slice(0, 6);
     // Hosted by the relay the code is in the address (/ABCD): fill it in and don't let it be changed
     if (socket.kind !== "lan" && socket.code) { $("code").value = socket.code; $("code").readOnly = true; }
+    // On the website without a code in the address: a visitor who may not have a room yet, so say what has to be done
+    if (socket.kind !== "lan") {
+      $("fb").hidden = false;
+      if (!socket.code) { $("how").hidden = false; $("enter").hidden = true; $("howsite").textContent = location.host; }
+    }
     const tip = (pre, bold, post) => { const b = document.createElement("b"); b.textContent = bold; $("server").append(pre, b, post); };
     const inApp = params.get("app") === "ios"; // the iOS app has its own join screen + haptics
     if (installed) tip("Server ", location.host, " — the Mac's IP changed? Scan its QR again.");

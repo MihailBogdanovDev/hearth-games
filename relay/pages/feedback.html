@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Back Alley Arcade — Feedback</title>
+<style>
+  :root { color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0A1738; color:#FFF1D0; font:18px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width:34em; margin:0 auto; padding:28px 20px 48px; }
+  h1 { margin:0 0 8px; color:#FF3D8B; font-size:30px; }
+  p { margin:8px 0; }
+  a { color:#46E3E8; }
+  .home { display:inline-block; padding:10px 0; }
+  label { display:block; margin:18px 0 6px; color:#FFB43B; font-weight:700; }
+  textarea, input { width:100%; padding:12px 14px; border:2px solid #3A4C8C; border-radius:12px; background:#101F4C; color:inherit; font:inherit; }
+  textarea { min-height:9em; resize:vertical; }
+  textarea:focus, input:focus { outline:none; border-color:#FFB43B; }
+  .small { color:#A9B6E4; font-size:15px; }
+  .trap { position:absolute; left:-9999px; }
+  button { margin-top:18px; padding:14px 34px; border:0; border-radius:12px; background:#FF3D8B; color:#0A1738; font:800 19px system-ui, sans-serif; cursor:pointer; }
+  button:focus-visible { outline:4px solid #FFF1D0; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #said { min-height:1.5em; font-weight:700; color:#FF8FA8; }
+  #said.ok { color:#7CF2B0; font-size:22px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="home" href="/">&larr; Back to Back Alley Arcade</a>
+  <h1>Feedback</h1>
+  <p>The arcade is still a work in progress. Something broken, confusing or missing? Tell us.</p>
+  <form id="form">
+    <label for="text">Your message</label>
+    <textarea id="text" maxlength="2000" required placeholder="What happened, or what would you like?"></textarea>
+    <label for="reply">Your email (only if you want an answer)</label>
+    <input id="reply" type="email" maxlength="120" autocomplete="email" />
+    <div class="trap" aria-hidden="true"><label for="site">Leave this empty</label><input id="site" tabindex="-1" autocomplete="off" /></div>
+    <p class="small">It reaches us as an email. The website keeps no copy. <a href="/privacy">Privacy</a></p>
+    <button id="send" type="submit">Send</button>
+  </form>
+  <p id="said" role="status"></p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!$("text").value.trim()) return $("text").focus();
+    const said = (t, ok) => { $("said").textContent = t; $("said").className = ok ? "ok" : ""; };
+    $("send").disabled = true; said("");
+    try {
+      const res = await fetch("/api/feedback", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: $("text").value, reply: $("reply").value, site: $("site").value }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) said(`Not sent: ${body.error || "something went wrong"}. Your message is still here.`);
+      else { $("form").hidden = true; said("Sent. Thank you!", true); }
+    } catch { said("Not sent: no connection. Your message is still here."); }
+    $("send").disabled = false;
+  });
+</script>
+</body>
+</html>

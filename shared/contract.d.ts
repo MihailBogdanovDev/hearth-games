@@ -105,6 +105,8 @@ export interface Manifest {
   /** Opt in to lobby bots (docs/16): the game then receives bot players (`Player.bot`) and must
    * make them act on its own. Without it, bots sit out and never reach the game. */
   bots?: boolean;
+  /** On the shelf with a "coming soon" label, but nobody can start it (docs/09). HEARTH_ALL_GAMES=1 lifts it while working on the game. */
+  comingSoon?: boolean;
 }
 
 /**

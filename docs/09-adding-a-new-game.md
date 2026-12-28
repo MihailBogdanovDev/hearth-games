@@ -65,6 +65,9 @@ in the game.
 }
 ```
 
+**Not ready yet (optional):** add `"comingSoon": true` and the game stays on the shelf with a COMING SOON label, but the
+server refuses to start it. While you work on it, run with `HEARTH_ALL_GAMES=1 npm start`. Take the line out to release it.
+
 **Bots (optional):** add `"bots": true` if your game can play lobby bots. Then players with
 `bot: true` join through the normal hooks and your `tick()` must drive them — they never send input.
 Leave it out and bots simply sit out your game. See docs/07 §Bots and docs/16.

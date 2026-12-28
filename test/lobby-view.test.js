@@ -30,7 +30,7 @@ test("only a picture of ours is a QR; a broken address gives no card", () => {
 test("games: too few, too many, and bots", () => {
   const games = [game("duo", { minPlayers: 2 })];
   const of = (players, g = games) => lobbyView({ room: room({ games: g }), players, admin: null, viewer: false, wifi: null }).games[0];
-  assert.deepEqual(of([person(1)]), { id: "duo", name: "DUO", thumb: "/games/duo/assets/thumb.png", players: "2–4 PLAYERS", note: "NEEDS 2 PLAYERS", enabled: false, online: false, content: "", title: "DUO" });
+  assert.deepEqual(of([person(1)]), { id: "duo", name: "DUO", thumb: "/games/duo/assets/thumb.png", players: "2–4 PLAYERS", note: "NEEDS 2 PLAYERS", enabled: false, soon: false, online: false, content: "", title: "DUO" });
   assert.equal(of([], [game("solo")]).note, "NEEDS 1 PLAYER");
   const five = [1, 2, 3, 4, 5].map((n) => person(n));
   assert.deepEqual([of(five).note, of(five).enabled], ["MAX 4 PLAYERS", false]);
@@ -40,6 +40,11 @@ test("games: too few, too many, and bots", () => {
   assert.deepEqual([of([...withBot, person(3)]).note, of([...withBot, person(3)]).enabled], ["BOTS SIT OUT", true]);
   const bots = [game("duo", { minPlayers: 2, bots: true })];
   assert.deepEqual([of(withBot, bots).note, of(withBot, bots).enabled], ["", true]);
+});
+
+test("games: one that is coming soon says so and nothing else, and cannot be started", () => {
+  const [g] = view({ room: room({ games: [game("duo", { minPlayers: 2, comingSoon: true })] }) }).games;
+  assert.deepEqual([g.soon, g.enabled, g.note], [true, false, "COMING SOON"]);
 });
 
 test("games: the online ones come first while online, else the shelf's order; a thumbnail only from /games/", () => {

@@ -10,7 +10,7 @@
 //   node scripts/website-e2e.js                     # installed Google Chrome; CHROME=/path, PLAYWRIGHT=/path/to/playwright-core/index.mjs to override
 /* global document, getComputedStyle, requestAnimationFrame, window, innerWidth */ // used inside page.evaluate callbacks (run in the browser)
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -49,6 +49,9 @@ const started = Date.now();
 const relayDir = new URL("../relay/", import.meta.url).pathname;
 const b = spawnSync(process.execPath, ["scripts/build-public.js"], { cwd: relayDir, stdio: "inherit" });
 assert.equal(b.status, 0, "relay build-public failed");
+// every game can be started here, the ones that are "coming soon" too: this checks the site, not the shelf
+const listed = join(relayDir, "public/games.json");
+writeFileSync(listed, JSON.stringify(JSON.parse(readFileSync(listed, "utf8")).map((/** @type {any} */ g) => ({ ...g, manifest: { ...g.manifest, comingSoon: false } }))));
 // state of its own: rooms of an earlier run would still be open, and a home may have only five
 const relay = spawn("npx", ["wrangler", "dev", "--port", PORT, "--ip", "127.0.0.1", "--persist-to", join(profile, "relay")], { cwd: relayDir, detached: true });
 procs.push(relay);

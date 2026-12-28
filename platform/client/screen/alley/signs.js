@@ -207,7 +207,7 @@ export function createSigns(K, at, o = {}) {
   const PX = 440; // pixels a metre
   /** @param {CanvasRenderingContext2D} g @param {GameView} v @param {number} x @param {number} y @param {number} w @param {number} h */
   function card(g, v, x, y, w, h) {
-    const narrow = w < 500, img = v.thumb ? thumbs.get(v.thumb) : null, b = 10, dim = !viewer && !v.enabled;
+    const narrow = w < 500, img = v.thumb ? thumbs.get(v.thumb) : null, b = 10, dim = v.soon || (!viewer && !v.enabled);
     g.save();
     g.fillStyle = v.id === hot && !dim ? "#fff0b8" : dim ? "#6b5138" : AMBER; g.fillRect(x, y, w, h);
     x += b; y += b; w -= 2 * b; h -= 2 * b;
@@ -224,7 +224,14 @@ export function createSigns(K, at, o = {}) {
     if (narrow && words.length > 1) { g.font = `400 46px ${BUNGEE}`; fitText(g, words.slice(0, half).join(" "), c, y + h - 96, w - 22); fitText(g, words.slice(half).join(" "), c, y + h - 52, w - 22); }
     else { g.font = `400 ${narrow ? 46 : 74}px ${BUNGEE}`; fitText(g, words.join(" "), c, y + h - (narrow ? 72 : 58), w - 34); }
     g.fillStyle = dim ? AMBER : "#7df0f2"; g.font = `700 ${narrow ? 38 : 47}px ${RAJDHANI}`;
-    fitText(g, v.note.split(" · ")[0] || v.players, c, y + h - 15, w - 26); // why it will not start, or who can play
+    fitText(g, (!v.soon && v.note.split(" · ")[0]) || v.players, c, y + h - 15, w - 26); // why it will not start, or who can play
+    if (v.soon) { // a ribbon across the picture
+      const rh = narrow ? 64 : 84;
+      g.save(); g.translate(c, y + ph * 0.46); g.rotate(-0.09);
+      g.fillStyle = INK; g.fillRect(-w, -rh / 2 - 6, 2 * w, rh + 12); g.fillStyle = AMBER; g.fillRect(-w, -rh / 2, 2 * w, rh);
+      g.fillStyle = INK; g.font = `400 ${narrow ? 46 : 64}px ${BUNGEE}`; g.textAlign = "center"; fitText(g, "COMING SOON", 0, rh * 0.27, w - 30);
+      g.restore();
+    }
     let right = x + w - 12;
     for (const [s, col] of /** @type {[string, string][]} */ ([[v.content === "family" ? "" : v.content.toUpperCase(), RED], [v.online ? "ONLINE" : "", "#1b6fa0"]])) {
       if (!s) continue;
@@ -256,7 +263,7 @@ export function createSigns(K, at, o = {}) {
     t.el.src = src;
   }
   const drawGames = () => {
-    const now = JSON.stringify([empty, hot, games.map((g) => [g.id, g.name, g.thumb, g.players, g.note, g.enabled, g.online, g.content])]);
+    const now = JSON.stringify([empty, hot, games.map((g) => [g.id, g.name, g.thumb, g.players, g.note, g.enabled, g.soon, g.online, g.content])]);
     if (now === key) return;
     key = now; board.picture(gamesText());
   };

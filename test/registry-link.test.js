@@ -656,3 +656,17 @@ test("the relay's beat is ignored: nothing is sent back and nothing changes", as
     assert.equal(h.hub.size, 1);
   } finally { h.cleanup(); }
 });
+
+test("the room service hears which game starts, that it is over, and after a new connection what is still going on", async () => {
+  const { room, relay, games, link, cleanup } = await boot();
+  try {
+    const heard = [], core = relay.rooms.get("ABCDEF"), was = core.fromHost.bind(core);
+    core.fromHost = (f) => { if (f.t === "game") heard.push([f.id, !!f.started]); return was(f); };
+    room.startGame(games.get("echo-game"));
+    room.endGame();
+    assert.deepEqual(heard, [["echo-game", true], [null, false]]);
+    link.stop();
+    room.startGame(games.get("echo-game"));
+    assert.equal(heard.length, 2, "nothing once Play online is off");
+  } finally { cleanup(); }
+});

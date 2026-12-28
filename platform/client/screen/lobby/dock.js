@@ -11,9 +11,10 @@ const GLOBE = `<svg width="18" height="18" viewBox="0 0 30 30" fill="none" strok
 
 const CSS = `
   #dockRow { position:absolute; left:40px; right:40px; top:672px; display:flex; justify-content:center; gap:12px; }
-  #dockRow button { display:flex; gap:8px; align-items:center; height:36px; padding:0 18px; font:700 16px 'Rajdhani', system-ui, sans-serif; letter-spacing:.1em; text-transform:uppercase;
-    color:var(--aqua); cursor:pointer; background:rgba(10,23,56,.8); border:2px solid rgba(70,227,232,.6); border-radius:9px; white-space:nowrap; }
-  #dockRow button:hover, #dockRow button:focus-visible { background:rgba(70,227,232,.18); outline:none; border-color:var(--aqua); }
+  #dockRow :is(button, a) { box-sizing:border-box; display:flex; gap:8px; align-items:center; height:36px; padding:0 18px; font:700 16px 'Rajdhani', system-ui, sans-serif; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--aqua); cursor:pointer; background:rgba(10,23,56,.8); border:2px solid rgba(70,227,232,.6); border-radius:9px; white-space:nowrap; text-decoration:none; }
+  html:not([data-origin="tab"]) #feedbackBtn { display:none !important; } /* the website's: a room at home has nowhere to send it */
+  #dockRow :is(button, a):is(:hover, :focus-visible) { background:rgba(70,227,232,.18); outline:none; border-color:var(--aqua); }
   #dockRow button:disabled { opacity:.6; cursor:wait; }
   #dockRow button[hidden] { display:none; }
   #dockRow #onlineBtn.on { background:var(--aqua); color:var(--deep); }
@@ -48,6 +49,7 @@ const HTML = `
     <button id="cardBtn" type="button" hidden>Can't scan?</button>
     <button id="onlineBtn" type="button">${GLOBE}<span id="onlineTxt">Play online</span></button>
     <button id="wifiBtn" type="button">Wi-Fi QR</button>
+    <a id="feedbackBtn" href="/feedback" target="_blank" rel="noopener">Feedback</a>
   </div>
   <div id="joinCard" class="pop" role="dialog" aria-label="Can't scan?">
     <h3>Can't scan?</h3>

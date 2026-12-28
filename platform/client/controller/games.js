@@ -30,11 +30,11 @@ export function mountHostList(panel, { onStart, onKick, onAddBot }) {
 
   /** @param {string} id */
   function game(id) {
-    const b = make("button", "game"), th = make("span", "thumb"), info = make("span", "info"), name = make("span"), sm = make("small"), line = make("span"), badge = make("span", "badge", " · 🌍 great online");
+    const b = make("button", "game"), go = make("span", "go", "START"), th = make("span", "thumb"), info = make("span", "info"), name = make("span"), sm = make("small"), line = make("span"), badge = make("span", "badge", " · 🌍 great online");
     sm.append(line, badge); info.append(name, sm);
-    b.append(th, info, make("span", "go", "START"));
+    b.append(th, info, go);
     b.onclick = () => { err.textContent = ""; onStart(id); };
-    return { b, th, name, line, badge };
+    return { b, th, name, line, badge, go };
   }
 
   return {
@@ -48,6 +48,8 @@ export function mountHostList(panel, { onStart, onKick, onAddBot }) {
         if (it.art !== art) it.th.style.backgroundImage = it.art = art;
         say(it.name, String(gm.name || gm.id));
         say(it.line, `${gm.minPlayers}–${gm.maxPlayers} players${gm.bots ? " · bots ok" : ""}${people < gm.minPlayers ? " · need more" : ""}`);
+        it.b.disabled = !!gm.comingSoon;
+        say(it.go, gm.comingSoon ? "COMING SOON" : "START");
         it.badge.hidden = !(gm.tags || []).includes("online");
         return it.b;
       }));

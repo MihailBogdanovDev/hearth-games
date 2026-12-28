@@ -14,7 +14,7 @@
 //   platform/client/screen/** (watchFiles, so no tests) -> public/screen/ (but not index.html, above)
 //   games/<id>/** (watchFiles)        -> public/games/<id>/<same path>
 //   games.json                        -> [{ id, manifest }]: the tab host cannot list folders
-//   relay/pages/privacy.html          -> public/privacy.html
+//   relay/pages/*.html                -> public/          (privacy, feedback, the owner's numbers; docs/44)
 //   LICENSE + CREDITS.md              -> public/credits.txt
 //   _headers                          -> no other site may frame a page (the Worker sets the same on "/")
 //   build.json                        -> {"build": <buildId>, "site": <hash of all the above>}: "build" lets a watcher
@@ -120,7 +120,7 @@ export function build(root = ROOT, out = OUT) {
   for (const rel of new Set([...web, ...["worker.js", "page.js"].flatMap((f) => importGraph(root, `platform/web/${f}`))])) copy(rel);
   const games = files.flatMap((f) => f.match(/^games\/([^/]+)\/game\.json$/)?.[1] ?? []).sort();
   put("games.json", JSON.stringify(games.map((id) => ({ id, manifest: JSON.parse(readFileSync(join(root, `games/${id}/game.json`), "utf8")) }))));
-  copy("relay/pages/privacy.html", "privacy.html");
+  for (const name of ["privacy", "feedback", "numbers"]) copy(`relay/pages/${name}.html`, `${name}.html`);
   put("credits.txt", `${readFileSync(join(root, "LICENSE"), "utf8")}\n${"-".repeat(72)}\n\n${readFileSync(join(root, "CREDITS.md"), "utf8")}`);
   put("_headers", `/*\n${Object.entries(FRAME_HEADERS).map(([k, v]) => `  ${k}: ${v}\n`).join("")}`);
   // last: "site" covers every file published above

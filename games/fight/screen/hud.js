@@ -122,9 +122,26 @@ function star(g, cx, cy, r, spikes, inner, rot, wob = 0) {
 /** A simple cartoon portrait: the animal's colour, eyes, the initial. @param {CanvasRenderingContext2D} g @param {number} cx @param {number} cy @param {number} r @param {string} char @param {boolean} [grey] */
 function portrait(g, cx, cy, r, char, grey = false) {
   g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fillStyle = grey ? "#6b6760" : CHAR_COLOR[char] || "#ffd9a0"; g.fill(); g.lineWidth = Math.max(2, r * 0.1); g.strokeStyle = INK; g.stroke();
+  const img = grey ? null : faceImage(char), head = HEAD[char];
+  if (img && head) { // his head, inside the ring
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip(); g.drawImage(img, head[0] - head[2] / 2, Math.max(0, head[1] - head[2] / 2), head[2], head[2], cx - r, cy - r, 2 * r, 2 * r); g.restore();
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+    return;
+  }
   g.fillStyle = INK;
   for (const s of [-1, 1]) { g.beginPath(); g.arc(cx + s * r * 0.36, cy - r * 0.2, r * 0.1, 0, Math.PI * 2); g.fill(); }
   txt(g, grey ? "KO" : capText(char, 1).toUpperCase(), cx, cy + r * 0.38, r * 0.55, INK, "center");
+}
+
+/** Where each head is in his picture (512 x 640): the middle, then the side of the square round it. */
+const HEAD = /** @type {Record<string, [number, number, number]>} */ ({ snaps: [250, 155, 300], dart: [308, 262, 270], riot: [276, 170, 300], ringo: [324, 160, 290], silk: [276, 172, 280], christy: [216, 185, 230] });
+/** @type {Map<string, HTMLImageElement>} the pictures, kept for the page */ const faces = new Map();
+/** A character's picture once it is there; null before that, for a name we do not know, and in tests (no Image): then the drawn badge stands in. @param {string} char */
+export function faceImage(char) {
+  if (typeof Image === "undefined" || !Object.hasOwn(HEAD, char)) return null;
+  let img = faces.get(char);
+  if (!img) { img = new Image(); img.src = new URL(`../assets/faces/${char}.webp`, import.meta.url).href; faces.set(char, img); }
+  return img.complete && img.naturalWidth ? img : null;
 }
 
 /** @param {any} o @param {string} id @param {any} st */
@@ -272,10 +289,17 @@ function pickScreen(g, st, u, w, h, o) {
   // the six animals
   const cw = 150 * u, gap = 22 * u, ax = w / 2 - (ANIMALS.length * cw + (ANIMALS.length - 1) * gap) / 2, picked = new Set((p.picks || []).map((/** @type {any} */ k) => k.char));
   ANIMALS.forEach((c, i) => {
-    const x = ax + i * (cw + gap), y = 300 * u;
-    rr(g, x, y, cw, 150 * u, 18 * u); g.fillStyle = DIM; g.fill(); g.lineWidth = 4 * u; g.strokeStyle = picked.has(c) ? GOLD : "rgba(236,226,209,.4)"; g.stroke();
-    portrait(g, x + cw / 2, y + 62 * u, 40 * u, c);
-    txt(g, cap1(c), x + cw / 2, y + 128 * u, 24 * u, PAPER, "center");
+    const x = ax + i * (cw + gap), y = 272 * u, ch = 206 * u, img = faceImage(c);
+    rr(g, x, y, cw, ch, 18 * u); g.fillStyle = DIM; g.fill();
+    if (img) { // his picture from the head to the belt, over his colour, the name under it
+      g.save(); rr(g, x, y, cw, ch, 18 * u); g.clip();
+      g.globalAlpha = 0.4; g.fillStyle = CHAR_COLOR[c]; g.fillRect(x, y, cw, ch); g.globalAlpha = 1;
+      g.drawImage(img, 0, 0, 512, 570, x, y + 4 * u, cw, cw * (570 / 512));
+      g.fillStyle = "#0d0e14"; g.fillRect(x, y + ch - 40 * u, cw, 40 * u);
+      g.restore();
+    } else portrait(g, x + cw / 2, y + 84 * u, 48 * u, c);
+    rr(g, x, y, cw, ch, 18 * u); g.lineWidth = (picked.has(c) ? 7 : 4) * u; g.strokeStyle = picked.has(c) ? GOLD : "rgba(236,226,209,.4)"; g.stroke();
+    txt(g, cap1(c), x + cw / 2, y + ch - 20 * u, 26 * u, picked.has(c) ? GOLD : PAPER, "center");
   });
   // each phone: name, animal, READY, and its move card
   const list = p.picks || [], sw = 330 * u, sg = 24 * u;
@@ -283,7 +307,7 @@ function pickScreen(g, st, u, w, h, o) {
     const row = Math.floor(i / 4), inRow = Math.min(4, list.length - row * 4), x = w / 2 - (inRow * sw + (inRow - 1) * sg) / 2 + (i % 4) * (sw + sg), y = 500 * u + row * 240 * u;
     const taken = !k.ready && k.taken === true; // moved off a character someone else readied on
     rr(g, x, y, sw, 226 * u, 18 * u); g.fillStyle = DIM; g.fill(); g.lineWidth = 4 * u; g.strokeStyle = k.ready ? "#7ee06a" : taken ? LAST : "rgba(236,226,209,.5)"; g.stroke();
-    portrait(g, x + 52 * u, y + 52 * u, 34 * u, k.char);
+    portrait(g, x + 52 * u, y + 54 * u, 42 * u, k.char);
     const name = fit(g, nameOf(o, k.id, st), sw - 112 * u, 28 * u, 20 * u);
     txt(g, name.s, x + 100 * u, y + 34 * u, name.px, PAPER, "left", true);
     txt(g, cap1(capText(k.char, 10)), x + 100 * u, y + 66 * u, 20 * u, "#cfc8ba", "left");

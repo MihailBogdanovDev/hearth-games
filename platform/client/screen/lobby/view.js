@@ -8,7 +8,7 @@ import { isDataImage } from "../guard.js";
 const MAX_NAME = 12; // as the server cuts it
 
 /**
- * @typedef {{ id: string, name: string, thumb: string | null, players: string, note: string, enabled: boolean, online: boolean,
+ * @typedef {{ id: string, name: string, thumb: string | null, players: string, note: string, enabled: boolean, soon: boolean, online: boolean,
  *   content: string, title: string }} GameView content: the label every card shows (docs/03 §3): family, teen or party
  * @typedef {{ id: string, name: string, color: string, char: string | null | undefined, connected: boolean, bot: boolean, host: boolean }} PlayerView
  * @typedef {{ address: string, plain: string | null, plainLabel: string, code: string }} JoinCard
@@ -28,8 +28,9 @@ function gameView(g, players, viewer) {
     id: String(g.id), name: String(g.name),
     thumb: typeof g.thumbnail === "string" && g.thumbnail.startsWith("/games/") ? g.thumbnail : null,
     players: `${min}–${max} PLAYERS`,
-    note: [range, !g.bots && bots ? "BOTS SIT OUT" : ""].filter(Boolean).join(" · "),
-    enabled: !viewer && !range,
+    note: g.comingSoon ? "COMING SOON" : [range, !g.bots && bots ? "BOTS SIT OUT" : ""].filter(Boolean).join(" · "),
+    enabled: !viewer && !range && !g.comingSoon,
+    soon: !!g.comingSoon,
     online: (g.tags || []).includes("online"),
     content: String(g.content ?? "").slice(0, 12), // as written: an unknown label must not read as "family"
     title: String(g.description || g.name),

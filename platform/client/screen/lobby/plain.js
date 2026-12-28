@@ -300,7 +300,7 @@ export function mountPlain(root) {
     const els = view.games.map((g, i) => {
       const { b, art, name, why, age, net } = cab(g.id);
       b.style.setProperty("--c", COLORS[i % COLORS.length]);
-      b.classList.toggle("dim", !view.viewer && !g.enabled); // still a button: the server says why it will not start
+      b.classList.toggle("dim", g.soon || (!view.viewer && !g.enabled)); // still a button: the server says why it will not start
       b.disabled = view.viewer;
       b.title = g.title;
       text(art, g.thumb ? "" : g.name.slice(0, 1));

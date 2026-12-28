@@ -160,6 +160,7 @@ test("everything the hosted page references resolves from the root", async () =>
   refs.add("/shared/protocol.js").add("/shared/tilt.js").add("/vendor/nipplejs.js").add("/vendor/fonts/fonts.css").add("/transport.js");
   for (const path of refs) {
     if (path.startsWith("/games/")) continue; // thumbnails are not shipped to the relay
+    if (path === "/feedback") continue; // a page, tested below
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     assert.doesNotMatch(res.headers.get("content-type") || "", /text\/html/, `${path} fell through to the SPA page`);
@@ -271,10 +272,10 @@ test("spoofing and flooding over real phone sockets: ids are server-chosen, host
   assert.ok(!JSON.stringify(stats).includes(idA) && !JSON.stringify(stats).includes("127.0.0.1"));
 });
 
-test("the Durable Objects store only the room record (no players), a bare tombstone and the guard's hashed homes", () => {
+test("the Durable Objects store only the room record (no players), a bare tombstone, the guard's hashed homes and the day's totals", () => {
   const src = readFileSync(scriptPath, "utf8");
   const puts = [...src.matchAll(/storage\.put\(([^;]*)\);/g)].map((m) => m[1].replace(/\s+/g, " "));
-  assert.deepEqual(puts, ['"room", this.core.snapshot()', '"room", this.core.snapshot()', '"tombstone", this.tomb', '"salt", (salt = randomHex(32))', "key, ledger.state()"]); // the last two: docs/39 §2
+  assert.deepEqual(puts, ['"room", this.core.snapshot()', '"room", this.core.snapshot()', '"tombstone", this.tomb', '"salt", (salt = randomHex(32))', "key, d", "key, ledger.state()"]); // d: a day's totals (docs/44); the salt and the ledger: docs/39 §2
   const core = new RoomCore({ code: "", secret: "s".repeat(32) });
   core.phoneOpen("p1", "1.2.3.4", () => {});
   assert.deepEqual(Object.keys(core.snapshot()).sort(), ["createdAt", "day", "hostLeftAt", "secret", "used"]); // day, used: docs/39 §1
@@ -298,6 +299,7 @@ const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebK
 const PAGES = {
   host: (h) => h.includes('<html lang="en" data-origin="tab">'), join: (h) => h.includes("<title>Back Alley Arcade — Controller</title>"),
   watch: (h) => h.includes('<html lang="en" data-origin="relay">'), privacy: (h) => h.includes("<title>Back Alley Arcade — Privacy</title>"),
+  feedback: (h) => h.includes("<title>Back Alley Arcade — Feedback</title>"), numbers: (h) => h.includes("<title>Back Alley Arcade — Numbers</title>"),
 };
 
 test("each address serves its page: the big screen to a computer, the join page to a phone", async () => {
@@ -305,7 +307,7 @@ test("each address serves its page: the big screen to a computer, the join page 
     ["/", MAC, {}, "host"], ["/", IPHONE, {}, "join"], ["/", MAC, { "sec-ch-ua-mobile": "?1" }, "join"],
     ["/", IPHONE, { "sec-ch-ua-mobile": "?0" }, "host"],
     ["/?app=1", MAC, {}, "join"], ["/join", MAC, {}, "join"], ["/ABCDEF", MAC, {}, "join"],
-    ["/watch?c=ABCDEF", MAC, {}, "watch"], ["/privacy", MAC, {}, "privacy"],
+    ["/watch?c=ABCDEF", MAC, {}, "watch"], ["/privacy", MAC, {}, "privacy"], ["/feedback", IPHONE, {}, "feedback"], ["/numbers", MAC, {}, "numbers"],
   ]) {
     const what = `${path} ${ua === MAC ? "mac" : "iphone"} ${JSON.stringify(extra)}`;
     const res = await mf.dispatchFetch(base + path, { headers: { "user-agent": ua, ...extra }, redirect: "manual" });
@@ -329,7 +331,7 @@ test("the tab host's and the page's modules are served as JavaScript, and everyt
   const refs = new Set([...html.matchAll(/(?:href|src)="(\/[^"#?]+)"|(?:from |import\()"(\/[^"$]+)"/g)].map((m) => m[1] || m[2]));
   for (const f of [...importGraph(root, "platform/web/worker.js"), ...importGraph(root, "platform/web/page.js")]) refs.add("/" + f);
   for (const path of refs) {
-    if (path === "/join" || path === "/privacy") continue; // pages, tested above
+    if (["/join", "/privacy", "/feedback"].includes(path)) continue; // pages, tested above
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     const type = res.headers.get("content-type") || "";

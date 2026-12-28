@@ -16,7 +16,11 @@ export function validateManifest(m, id) {
     throw new Error(`games/${id}: invalid player range ${m.minPlayers}-${m.maxPlayers}`);
   }
   if (m.bots !== undefined && typeof m.bots !== "boolean") throw new Error(`games/${id}/game.json "bots" must be true/false`);
+  if (m.comingSoon !== undefined && typeof m.comingSoon !== "boolean") throw new Error(`games/${id}/game.json "comingSoon" must be true/false`);
 }
+
+/** Shown but not to be started yet. @param {Manifest} m */
+export const comingSoon = (m) => m.comingSoon === true && process.env.HEARTH_ALL_GAMES !== "1";
 
 // The shelf shown in the lobby (hides _underscore games).
 /** @param {Map<string, GameDef>} games */
@@ -31,6 +35,7 @@ export function shelf(games) {
       minPlayers: g.manifest.minPlayers,
       maxPlayers: g.manifest.maxPlayers,
       bots: g.manifest.bots === true,
+      comingSoon: comingSoon(g.manifest),
       description: m.description || "",
       tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
       content: g.manifest.content || "family",

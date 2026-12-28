@@ -6,6 +6,7 @@
   "bots": true,
   "tickRate": 30,
   "content": "family",
+  "comingSoon": true,
   "server": "server.js",
   "screen": "screen/index.js",
   "controls": "controls.js"

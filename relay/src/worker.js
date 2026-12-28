@@ -2,7 +2,7 @@
 // storage only; every rule lives in core.js. Nothing here hardcodes a hostname.
 import {
   RoomCore, GuessBucket, WindowCounter, HomeLedger, makeCode, validCode, restoreCore, alarmAction, ipKey, utcDay,
-  MAX_FRAME, TOMBSTONE_MS, MAX_OPEN_ROOMS, REPORT_FRAMES, FLOOD_CODE, FLOOD_REASON,
+  readFeedback, gameId, countGame, FEEDBACK_PER_HOUR, FEEDBACK_PER_DAY, KEEP_DAYS, MAX_FRAME, TOMBSTONE_MS, MAX_OPEN_ROOMS, REPORT_FRAMES, FLOOD_CODE, FLOOD_REASON,
 } from "./core.js";
 import { wantsHostPage } from "../../shared/frontpage.js";
 
@@ -70,6 +70,9 @@ async function route(request, env) {
 
   if (path === "/") return frontPage(request, env, url);
 
+  if (path === "/api/feedback" && request.method === "POST") return feedback(request, env, url, ip);
+  if (path === "/api/numbers" && request.method === "GET") return numbers(request, env, ip);
+
   if (path === "/api/rooms" && request.method === "POST") return createRoom(env, ip);
 
   let m = path.match(/^\/api\/rooms\/([^/]+)$/);
@@ -103,6 +106,51 @@ async function route(request, env) {
   if (m) return openSocket(request, env, m[1].toUpperCase(), url, ip);
 
   return env.ASSETS.fetch(request);
+}
+
+const MAIL_BODY = 12_000; // bytes of a feedback request, far over what the form can send
+
+/** A visitor's message, mailed to the owner and kept nowhere (docs/44). @param {Request} request @param {any} env @param {URL} url @param {string} ip */
+async function feedback(request, env, url, ip) {
+  const off = () => json({ error: "feedback is not available right now" }, 503);
+  if (!env.EMAIL || !env.FEEDBACK_TO) return off(); // a copy of this site without the owner's address
+  // another site's page must not send in its visitors' name
+  if (request.headers.get("Origin") !== url.origin) return json({ error: "send it from our own page" }, 403);
+  if (!(Number(request.headers.get("content-length")) <= MAIL_BODY)) return json({ error: "too long" }, 413);
+  const raw = await request.text();
+  /** @type {any} */ let body = null;
+  try { body = raw.length <= MAIL_BODY ? JSON.parse(raw) : null; } catch { /* answered below */ }
+  if (body?.site) return json({ ok: true }); // a field people never see: a robot filled it in, and need not know
+  const msg = readFeedback(body);
+  if (!msg) return json({ error: "write a few words first" }, 400);
+  // asked directly, not through askGuard: without an answer nothing is mailed, or a flood would reach the inbox
+  const may = await callDO(env.GUARD, "guard", "/feedback?ip=" + encodeURIComponent(ip), { method: "POST" });
+  if (may.status === 429) return json({ error: "that was a lot of messages - try again later" }, 429);
+  if (!may.ok) return off();
+  try {
+    await env.EMAIL.send({
+      to: env.FEEDBACK_TO, from: "feedback@" + url.hostname, subject: "Back Alley Arcade feedback",
+      text: `${msg.text}\n\n-- \n${msg.reply ? `Reply to (typed by the sender, not checked): ${msg.reply}` : "No reply address given."}`,
+      ...(msg.reply && { replyTo: msg.reply }),
+    });
+  } catch (err) {
+    console.error("feedback mail failed", /** @type {any} */ (err)?.code ?? err);
+    return off();
+  }
+  return json({ ok: true });
+}
+
+/** @param {string} s */
+const digest = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].join();
+
+/** The owner's totals, for whoever has the key (docs/44). @param {Request} request @param {any} env @param {string} ip */
+async function numbers(request, env, ip) {
+  if (!env.STATS_KEY) return json({ error: "not found" }, 404);
+  if (!(await guessAllowed(env, ip))) return json({ error: "too many attempts — try again in a minute" }, 429);
+  const key = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
+  if (await digest(key) !== await digest(env.STATS_KEY)) { await guessFail(env, ip); return json({ error: "wrong key" }, 403); }
+  const r = await callDO(env.GUARD, "guard", "/numbers");
+  return json(await r.json(), r.status);
 }
 
 /** Ask the guard. A guard that fails or is slow says yes: it must never block play (docs/39).
@@ -294,6 +342,12 @@ export class RoomDO {
     })());
   }
 
+  /** Tell the guard what the room plays; its failing changes nothing. @param {{ home: string, code: string }} room @param {{ id: string | null, started: boolean }} game */
+  reportGame({ home, code }, { id, started }) {
+    const query = new URLSearchParams({ home, code, id: id ?? "", ...(started && { started: "1" }) });
+    this.ctx.waitUntil(callDO(this.env.GUARD, "guard", "/game?" + query, { method: "POST" }).then((r) => r.arrayBuffer()).catch(() => {}));
+  }
+
   /** Report the frames counted so far; the room is still open. */
   beat() {
     if (!this.host) return;
@@ -407,6 +461,7 @@ export class RoomDO {
           try { ws.close(FLOOD_CODE, FLOOD_REASON); } catch { /* gone */ }
           return this.hostLeft();
         }
+        if (act?.game && this.host) this.reportGame(this.host, act.game);
         if (act?.close) this.cutPhone(act.close, 4001, "removed");
         else if (typeof frame?.to === "string") this.stashPhone(frame.to);
       } else if (core.fromPhone(a.id, frame)?.flood) this.cutPhone(a.id, FLOOD_CODE, FLOOD_REASON);
@@ -513,6 +568,7 @@ export class GuardDO {
     this.env = env;
     this.guesses = new GuessBucket();
     this.creates = new WindowCounter(CREATE_PER_HOUR, 3_600_000);
+    this.mails = new WindowCounter(FEEDBACK_PER_HOUR, 3_600_000);
     /** @type {Promise<string> | null} */ this.salt = null;
   }
 
@@ -526,7 +582,13 @@ export class GuardDO {
     switch (url.pathname) {
       case "/guess-ok": return this.guesses.allowed(ip, room) ? json({ ok: true }) : json({ ok: false }, 429);
       case "/guess-fail": this.guesses.fail(ip, room); return json({ ok: true });
-      case "/create": return this.creates.take(ipKey(ip)) ? json({ ok: true }) : json({ ok: false }, 429);
+      case "/create":
+        if (!this.creates.take(ipKey(ip))) return json({ ok: false }, 429);
+        await this.count((d) => { d.rooms = (d.rooms ?? 0) + 1; }).catch(() => {}); // the room matters, its number does not
+        return json({ ok: true });
+      case "/feedback": return this.feedback(ip);
+      case "/game": return this.game(url.searchParams);
+      case "/numbers": return json(await this.numbers());
       case "/may-open": case "/host-open": case "/host-close": case "/beat": return this.home(url.pathname, url.searchParams);
       default: return json({ error: "not found" }, 404);
     }
@@ -556,6 +618,49 @@ export class GuardDO {
     return json({ ok, day });
   }
 
+  /** Change today's totals (docs/44). @param {(d: import("./core.js").DayTotals) => void} change */
+  async count(change) {
+    const key = "day:" + utcDay(Date.now());
+    const d = (await this.ctx.storage.get(key)) ?? {};
+    change(d);
+    await this.ctx.storage.put(key, d);
+    if (!(await this.ctx.storage.getAlarm())) await this.sweepTonight();
+  }
+
+  /** May this address send the owner a message? The day's limit is saved: this object forgets the rest when it sleeps. @param {string} ip */
+  async feedback(ip) {
+    const today = /** @type {any} */ (await this.ctx.storage.get("day:" + utcDay(Date.now())));
+    if ((today?.feedback ?? 0) >= FEEDBACK_PER_DAY || !this.mails.take(ipKey(ip))) return json({ ok: false }, 429);
+    await this.count((d) => { d.feedback = (d.feedback ?? 0) + 1; });
+    return json({ ok: true });
+  }
+
+  /** @param {URLSearchParams} q */
+  async game(q) {
+    const id = gameId(q.get("id") || null) ?? null;
+    if (id && q.get("started")) await this.count((d) => countGame(d, id));
+    const key = await this.homeKey(q.get("home") || "unknown"), saved = await this.ctx.storage.get(key);
+    if (!saved) return json({ ok: true });
+    const ledger = new HomeLedger(saved);
+    ledger.play(q.get("code") || "", id);
+    await this.save(key, ledger);
+    return json({ ok: true });
+  }
+
+  /** Totals only: no codes, homes or addresses leave here. */
+  async numbers() {
+    let rooms = 0;
+    /** @type {Record<string, number>} */ const playing = {};
+    for (const state of (await this.ctx.storage.list({ prefix: "home:" })).values()) {
+      for (const r of Object.values(new HomeLedger(state).state().rooms)) {
+        rooms++;
+        if (r.game) playing[r.game] = (playing[r.game] ?? 0) + 1;
+      }
+    }
+    const days = [...await this.ctx.storage.list({ prefix: "day:" })].map(([k, d]) => ({ day: Number(k.slice(4)), ...d }));
+    return { at: Date.now(), now: { rooms, playing }, days: days.sort((a, b) => b.day - a.day) };
+  }
+
   /** @param {string} key @param {HomeLedger} ledger */
   async save(key, ledger) {
     if (ledger.idle()) return void (await this.ctx.storage.delete(key));
@@ -572,6 +677,12 @@ export class GuardDO {
       if (new HomeLedger(state).idle()) await this.ctx.storage.delete(key);
       else left++;
     }
-    if (left) await this.sweepTonight();
+    const today = utcDay(Date.now());
+    let days = 0;
+    for (const key of (await this.ctx.storage.list({ prefix: "day:" })).keys()) {
+      if (today - Number(key.slice(4)) >= KEEP_DAYS) await this.ctx.storage.delete(key);
+      else days++;
+    }
+    if (left || days) await this.sweepTonight();
   }
 }

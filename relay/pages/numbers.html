@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="no-referrer" />
+<title>Back Alley Arcade — Numbers</title>
+<style>
+  :root { color-scheme:dark; }
+  body { margin:0; background:#0A1738; color:#FFF1D0; font:18px/1.5 system-ui, -apple-system, sans-serif; }
+  main { max-width:44em; margin:0 auto; padding:24px 20px 48px; }
+  h1 { margin:0 0 4px; color:#FF3D8B; font-size:28px; }
+  h2 { margin:30px 0 8px; color:#FFB43B; font-size:20px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; }
+  .tile { padding:14px 16px; border-radius:14px; background:#101F4C; }
+  .tile b { display:block; font-size:38px; line-height:1.1; }
+  .tile span, .small { color:#A9B6E4; font-size:15px; }
+  .wide { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th { color:#A9B6E4; font-size:14px; text-align:right; }
+  td { text-align:right; border-top:1px solid #22346F; }
+  th, td { padding:8px 10px; } th:first-child, td:first-child { text-align:left; padding-left:0; white-space:nowrap; }
+  #said:empty { display:none; } #said { color:#FF8FA8; font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Numbers</h1>
+  <p class="small" id="when">Loading…</p>
+  <p id="said" role="status"></p>
+  <div id="all" hidden>
+    <h2>Now</h2>
+    <div class="tiles" id="now"></div>
+    <h2>Today</h2>
+    <div class="tiles" id="today"></div>
+    <h2>Day by day</h2>
+    <div class="wide"><table><thead id="head"></thead><tbody id="days"></tbody></table></div>
+    <p class="small">Days run from midnight to midnight UTC. Games are counted when they start on the website or in an online room; home Wi-Fi play is not seen. Totals only: no names, room codes or addresses.</p>
+  </div>
+</main>
+<script>
+  const KEY = "arcade_numbers_key", $ = (id) => document.getElementById(id);
+  // the key comes after the # of the owner's link: that part of an address is never sent to a server
+  let key = location.hash.slice(1);
+  try { if (key) localStorage.setItem(KEY, key); else key = localStorage.getItem(KEY) || ""; } catch {}
+  if (location.hash) history.replaceState(null, "", location.pathname);
+
+  const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+  const names = {};
+  const name = (id) => (Object.hasOwn(names, id) ? names[id] : id === "other" ? "Other" : id);
+  const sum = (o = {}) => Object.values(o).reduce((a, b) => a + b, 0);
+  const tile = (n, text) => { const d = el("div", ""); d.className = "tile"; d.append(el("b", n), el("span", text)); return d; };
+
+  function draw({ at, now, days }) {
+    const day = Math.floor(at / 864e5), today = days.find((d) => d.day === day) || {};
+    $("when").textContent = `As of ${new Date(at).toLocaleTimeString()}. Refreshes every minute.`;
+    $("now").replaceChildren(tile(now.rooms, now.rooms === 1 ? "room open" : "rooms open"), tile(sum(now.playing), sum(now.playing) === 1 ? "game going on" : "games going on"), ...Object.entries(now.playing).map(([id, n]) => tile(n, name(id))));
+    $("today").replaceChildren(tile(today.rooms || 0, "rooms opened"), tile(sum(today.games), "games started"), tile(today.feedback || 0, "feedback messages"));
+    const ids = [...new Set(days.flatMap((d) => Object.keys(d.games || {})))].sort();
+    const row = (tag, cells) => { const r = document.createElement("tr"); r.append(...cells.map((c) => el(tag, c))); return r; };
+    $("head").replaceChildren(row("th", ["Day", "Rooms", "Games", ...ids.map(name), "Feedback"]));
+    $("days").replaceChildren(...days.map((d) => row("td", [new Date(d.day * 864e5).toLocaleDateString(undefined, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }),
+      d.rooms || 0, sum(d.games), ...ids.map((id) => (d.games || {})[id] || 0), d.feedback || 0])));
+    $("all").hidden = false;
+  }
+
+  async function load() {
+    if (!key) { $("when").textContent = ""; $("said").textContent = "This page needs the owner's link."; return; }
+    try {
+      const res = await fetch("/api/numbers", { headers: { Authorization: "Bearer " + key }, cache: "no-store" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(res.status === 403 ? "This key does not fit. Open the owner's link again." : body.error);
+      $("said").textContent = "";
+      draw(body);
+    } catch (e) { $("said").textContent = `Could not get the numbers: ${e.message}`; }
+  }
+  fetch("/games.json").then((r) => r.json()).then((games) => { for (const g of games) names[g.id] = g.manifest.name; }).catch(() => {}).then(load);
+  setInterval(() => { if (!document.hidden && key) load(); }, 60_000);
+</script>
+</body>
+</html>

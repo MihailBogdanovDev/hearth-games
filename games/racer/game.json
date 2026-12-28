@@ -7,6 +7,7 @@
   "tickRate": 30,
   "thumbnail": "assets/thumb.png",
   "content": "family",
+  "comingSoon": true,
   "server": "server.js",
   "screen": "screen/index.js",
   "controls": "controls.js"

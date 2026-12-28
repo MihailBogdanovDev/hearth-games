@@ -26,9 +26,11 @@ friends scan a QR code with their phones. Their phone becomes the controller: no
 | Game | What it is | Players |
 |---|---|---|
 | ⚽ **Couch Cup** | 3v3 street football in a neon cage. Dribble, pass, shoot, slide tackle, do tricks, with live commentary | 2–4, bots fill the teams |
-| 🏎️ **Sofa Speedway** | Kart racing on 4 tracks with drifts, boost pads, ramps and item boxes | 1–8, bots fill the grid |
+| 🏎️ **Sofa Speedway** (coming soon) | Kart racing on 4 tracks with drifts, boost pads, ramps and item boxes | 1–8, bots fill the grid |
 | 🥊 **Bonk Brawl** | Arcade fighter. Punch, heavy, special and ult moves, combos, a super with a cinematic, Duel bracket or 2v2 Tag | 1–8, bots as opponents |
-| 🚧 **Wrong Turn** | A race with forks: pick your road, while last place secretly traps one. A first rough version | 2–8, bots can join |
+| 🚧 **Wrong Turn** (coming soon) | A race with forks: pick your road, while last place secretly traps one. A first rough version | 2–8, bots can join |
+
+*Coming soon* games are on the shelf but cannot be started yet. To try them while you work on the code: `HEARTH_ALL_GAMES=1 npm start`.
 
 Every game has the same cast of six: Snaps the crocodile, Dart the frog, Riot the hyena, Ringo the
 monkey, Silk the snake and Christy the weasel.
@@ -107,6 +109,8 @@ their phone is the controller. Players who aren't in the room have a little more
   Mac/Linux: `PORT=7777 npm start`. Windows (PowerShell): `$env:PORT=7777; npm start`.
 
 ## Feedback
+
+Just playing? Use the [feedback page](https://backalleyarcade.com/feedback), no account needed. For code, open an issue here.
 
 Found a bug or have an idea to make a game more fun? Open an
 [issue](https://github.com/MihailBogdanovDev/hearth-games/issues). I'm keeping a devlog and update the

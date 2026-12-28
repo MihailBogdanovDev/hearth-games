@@ -5,7 +5,7 @@
 import { MSG, readInput, hasAimStick, cleanActionData } from "../../shared/protocol.js";
 import { publicPlayer } from "./players.js";
 import { MEMBERS, SCREENS } from "./rooms.js";
-import { shelf } from "./shelf.js";
+import { shelf, comingSoon } from "./shelf.js";
 import { makeLimiter, Bucket } from "./ratelimit.js";
 import { screenAllowed } from "./hostlock.js";
 import { badName } from "./names.js";
@@ -144,7 +144,7 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
       const { id } = p || {};
       const def = games.get(id);
       if (!def) return conn.emit(MSG.JOIN_ERR, { reason: `no game "${id}"` });
-      const why = room.canStart(def);
+      const why = comingSoon(def.manifest) ? `${def.manifest.name} is coming soon` : room.canStart(def);
       if (why) return conn.emit(MSG.JOIN_ERR, { reason: why });
       room.startGame(def);
     });

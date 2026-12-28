@@ -88,6 +88,10 @@ test("privacy.html is self-contained and links home", () => {
   assert.match(html, /href="\/"/);
 });
 
+test("feedback.html and numbers.html load nothing from elsewhere and never write markup from data", () => {
+  for (const f of ["feedback.html", "numbers.html"]) assert.doesNotMatch(read(f), /<script [^>]*src|<link|<img|url\(|https?:\/\/|innerHTML/, f);
+});
+
 test("site is a hash of every published file but build.json, and changes with a game", () => {
   const hash = () => buildId(out, walk(out).filter((f) => f !== "build.json").sort());
   const was = siteOf();

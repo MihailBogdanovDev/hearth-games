@@ -33,7 +33,8 @@ export function wsUrl(base, path) {
  *
  * @param {{
  *   url: string, hub: import("./hub.js").Hub,
- *   room: { code: string, hostSocketId?: string | null, setCode: (c: string) => void },
+ *   room: { code: string, hostSocketId?: string | null, setCode: (c: string) => void,
+ *     def?: { manifest: { id: string } } | null, onGame?: ((id: string | null) => void) | null },
  *   fetchFn?: typeof fetch, WebSocketImpl?: any, log?: (...a: unknown[]) => void,
  *   onCode?: (code: string) => void,           // the room was registered again under a new code
  *   onDied?: (message: string) => void,        // the link ended by itself (another host took the room over)
@@ -131,6 +132,9 @@ export async function linkRoom({ url, hub, room, fetchFn = globalThis.fetch, Web
     kick: (id) => send({ t: "kick", to: id }), // a removed direct-path phone: its relay socket is told "removed"
   };
 
+  // which game, never who plays: the owner's totals (docs/44)
+  room.onGame = (id) => send({ t: "game", id, started: !!id });
+
   function dropAll() { for (const id of [...conns.keys()]) closeConn(id); }
 
   /** A newer host app took this room over: don't fight it. The relay says so in a frame and in close code 4000; the
@@ -212,6 +216,7 @@ export async function linkRoom({ url, hub, room, fetchFn = globalThis.fetch, Web
       sock.addEventListener("open", () => {
         if (ws !== sock) return;
         opened = true; fails = 0; delay = BACKOFF_MIN;
+        if (room.def) send({ t: "game", id: room.def.manifest.id }); // still going on, counted when it started
         resolve();
       });
       sock.addEventListener("message", (/** @type {{ data: unknown }} */ e) => {
@@ -246,6 +251,7 @@ export async function linkRoom({ url, hub, room, fetchFn = globalThis.fetch, Web
     stop() {
       stopped = true;
       hub.rtc = null;
+      room.onGame = null;
       hub.dropRtc(); // direct-path conns die with the link (Play online off), or they would linger as ghosts
       if (timer) { clearTimeoutFn(timer); timer = null; }
       const s = ws; ws = null;

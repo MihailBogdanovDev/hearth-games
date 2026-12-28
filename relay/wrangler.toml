@@ -23,6 +23,11 @@ class_name = "GuardDO"
 tag = "v1"
 new_sqlite_classes = ["RoomDO", "GuardDO"]
 
+# Feedback goes to the owner by mail (docs/44). The address is the secret FEEDBACK_TO, the numbers page's key STATS_KEY:
+# both set once with `npx wrangler secret put <NAME> --env=""`. The preview has neither, so both features are off there.
+[[send_email]]
+name = "EMAIL"
+
 # The website (scripts/build-public.js fills relay/public/). The API, the sockets and "/" (big screen or join page,
 # by device) hit the Worker first.
 [assets]

@@ -68,6 +68,8 @@ export class Room {
     /** @type {ReturnType<typeof setInterval> | null} */
     this._timer = null;
     this._last = 0;
+    /** Told which game starts, and null when it is over (the room service counts them: registry-link.js). @type {((id: string | null) => void) | null} */
+    this.onGame = null;
     /** @type {Map<string, string>} player token -> JSON of the last panel sent to that phone (docs/22 §3) */
     this._panelSent = new Map();
     this._panelAt = 0;
@@ -291,6 +293,7 @@ export class Room {
     this.status = "playing";
     for (const p of this.players.values()) if (this.visible(p)) this._safe(() => game.onPlayerJoin(publicPlayer(p)));
     this._emit(MSG.GAME_START, { id: def.manifest.id, controls: def.controls });
+    this.onGame?.(def.manifest.id);
     this.broadcastLobby(); // who is who now: characters may just have been filled in
 
     const hz = def.manifest.tickRate || TICK_HZ;
@@ -310,6 +313,7 @@ export class Room {
     if (hadPanels) this._emit(MSG.PANEL, null); // clear every phone's panel
     this.status = "lobby";
     this._emit(MSG.GAME_OVER, { result });
+    this.onGame?.(null);
     this.broadcastLobby();
   }
 

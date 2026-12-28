@@ -56,6 +56,7 @@ export const TOMBSTONE_MS = 24 * 3_600_000; // an expired room answers 410 this 
 const RELAY_BUCKET = { cap: 40, perSec: 25 };
 const SIG_BUCKET = { cap: 30, perSec: 5 };
 const STRIKES = { cap: 300, perSec: 1 }; // a phone's dropped frames: they are billed all the same (docs/39 §3)
+const GAME_BUCKET = { cap: 10, perSec: 1 / 20 }; // what the room plays, told to the guard
 const HOST_BUCKET = { cap: 1000, perSec: 250 }; // 16 relayed phones need 160 a second
 
 /** @typedef {{ tokens: number, last: number }} Tokens */
@@ -82,6 +83,7 @@ export class RoomCore {
     this.day = day ?? utcDay(now());
     this.used = used ?? 0;
     /** @type {number | undefined} the UTC day the host's home ran out */ this.spentDay = undefined;
+    this.gameTokens = this._full(GAME_BUCKET);
     this.hostTokens = this._full(HOST_BUCKET); // full only here: connecting again must not refill it (docs/39 §3)
     /** @type {number | undefined} the UTC day this host connection was told "spent" */ this.told = undefined;
     this.direct = 0;
@@ -187,7 +189,7 @@ export class RoomCore {
 
   /**
    * @param {any} frame every one the host sends, unreadable ones as null
-   * @returns {{ close?: string, flood?: true } | undefined} an instruction for the adapter
+   * @returns {{ close?: string, flood?: true, game?: { id: string | null, started: boolean } } | undefined} an instruction for the adapter
    */
   fromHost(frame) {
     if (!take(this.hostTokens, HOST_BUCKET, this._now())) {
@@ -215,6 +217,11 @@ export class RoomCore {
         if (frame.kind === "direct" || frame.kind === "relayed") p.path = frame.kind;
         this._recount();
         return;
+      case "game": { // which game the room plays, for the owner's numbers (docs/44): each one is a call to the guard, so few are let through
+        const id = gameId(frame.id);
+        if (id === undefined || !take(this.gameTokens, GAME_BUCKET, this._now())) return;
+        return { game: { id, started: !!id && frame.started === true } };
+      }
       default: return;
     }
   }
@@ -255,7 +262,7 @@ export class RoomCore {
  * has not reported for STALE_MS.
  */
 export class HomeLedger {
-  /** @param {{ rooms?: Record<string, { open: number, seen: number }>, day?: number, used?: number }} [state] @param {() => number} [now] */
+  /** @param {{ rooms?: Record<string, { open: number, seen: number, game?: string }>, day?: number, used?: number }} [state] @param {() => number} [now] */
   constructor(state = {}, now = Date.now) {
     this._now = now;
     this.rooms = { ...state.rooms };
@@ -294,6 +301,13 @@ export class HomeLedger {
 
   /** What to save. */
   state() { this._expire(); return { rooms: this.rooms, day: this.day, used: this.used }; }
+
+  /** What the room plays now, for the owner's numbers (docs/44). @param {string} code @param {string | null} id null in the lobby */
+  play(code, id) {
+    const r = this.rooms[code];
+    if (!r) return;
+    if (id) r.game = id; else delete r.game;
+  }
 
   /** Nothing worth saving. */
   idle() { this._expire(); return !this.used && !Object.keys(this.rooms).length; }
@@ -403,4 +417,39 @@ export class WindowCounter {
     evictOldest(this.hits, MAX_KEYS);
     return ok;
   }
+}
+
+/** A game's id from a host: null for "back in the lobby", undefined for nonsense. @param {unknown} v */
+export function gameId(v) {
+  if (v === null) return null;
+  return typeof v === "string" && /^[a-z0-9_-]{1,24}$/.test(v) ? v : undefined;
+}
+
+export const FEEDBACK_PER_HOUR = 3; // messages from one address
+export const FEEDBACK_PER_DAY = 40; // from everybody: the owner's inbox
+export const FEEDBACK_MAX = 2000, REPLY_MAX = 120; // characters
+export const KEEP_DAYS = 60; // of totals
+const MAX_GAMES = 20; // different ids counted on one day: a host makes them up freely
+
+/**
+ * One UTC day's totals, for the owner (docs/44). Only numbers: no codes, names or addresses.
+ * @typedef {{ rooms?: number, games?: Record<string, number>, feedback?: number }} DayTotals
+ * @param {DayTotals} d @param {string} id
+ */
+export function countGame(d, id) {
+  const games = d.games ??= {}, key = Object.hasOwn(games, id) || Object.keys(games).length < MAX_GAMES ? id : "other";
+  games[key] = (Object.hasOwn(games, key) ? games[key] : 0) + 1;
+}
+
+/**
+ * What a visitor wrote, checked and cut to size, or null when there is nothing to send. Plain text only.
+ * @param {any} body @returns {{ text: string, reply: string } | null}
+ */
+export function readFeedback(body) {
+  if (!body || typeof body.text !== "string") return null;
+  // control characters out (not the new lines): the text goes into a mail
+  const text = body.text.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n]|[\u202a-\u202e\u2066-\u2069]/gu, " ").trim().slice(0, FEEDBACK_MAX);
+  if (text.length < 3) return null;
+  const mail = typeof body.reply === "string" ? body.reply.trim() : "";
+  return { text, reply: mail.length <= REPLY_MAX && /^[^\s@<>",;:()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(mail) ? mail : "" };
 }

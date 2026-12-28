@@ -17,3 +17,8 @@ test("celebrate.glb is the racer's file", () => assert.ok(bytes("fight/assets/cr
 test("assets/crew3d holds exactly the six skins and celebrate.glb", () => {
   assert.deepEqual(readdirSync(fileURLToPath(new URL("../assets/crew3d", import.meta.url))).sort(), ["celebrate.glb", ...["christy", "dart", "riot", "ringo", "silk", "snaps"].map((i) => `${i}_skin.glb`)].sort());
 });
+test("assets/faces holds the platform's six character pictures", () => {
+  const names = ["christy", "dart", "ringo", "riot", "silk", "snaps"].map((i) => `${i}.webp`);
+  assert.deepEqual(readdirSync(fileURLToPath(new URL("../assets/faces", import.meta.url))).sort(), names);
+  for (const f of names) assert.ok(bytes(`fight/assets/faces/${f}`).equals(bytes(`../platform/client/crew/${f}`)), f);
+});

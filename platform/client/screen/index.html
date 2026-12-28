@@ -48,7 +48,7 @@
   /* over the alley the small parts keep to the edges of the window, not of the stage (--lb, --lr: what is between the two), so they cover
      neither the code, the posters nor anybody's spot */
   body:not([data-lobby=plain]) #dockRow { top:calc(685px + var(--lb, 0px)); }
-  body:not([data-lobby=plain]) #dockRow button { height:30px; font-size:14px; background:rgba(12,10,32,.9); }
+  body:not([data-lobby=plain]) #dockRow :is(button, a) { height:30px; font-size:14px; background:rgba(12,10,32,.9); }
   body:not([data-lobby=plain]) #dockRow #onlineBtn.on { background:var(--aqua); }
   body:not([data-lobby=plain]) :is(#note, #onlineNote):not(:empty) { padding:5px 12px; border-radius:8px; background:rgba(12,10,32,.9); }
   /* 34 px of the window from its top: under the version banner, over the sign, clear of the Wi-Fi poster and the games */
@@ -96,6 +96,11 @@
   #startBtn:focus-visible { outline:4px solid var(--ink); outline-offset:6px; }
   #start a { display:inline-flex; align-items:center; min-height:30px; padding:0 8px; color:var(--aqua); text-underline-offset:4px; }
   #start a:focus-visible { outline:3px solid var(--ink); }
+  /* what has to be done, before the first room */
+  #startHow { position:absolute; left:0; right:0; top:560px; display:flex; justify-content:center; gap:14px; margin:0; padding:0; list-style:none; counter-reset:how; }
+  #startHow[hidden] { display:none; }
+  #startHow li { counter-increment:how; display:flex; align-items:center; gap:10px; padding:8px 18px 8px 8px; border-radius:26px; background:rgba(12,10,32,.88); font:700 21px 'Rajdhani', system-ui, sans-serif; color:var(--ink); }
+  #startHow li::before { content:counter(how); flex:none; width:34px; height:34px; border-radius:50%; background:var(--amber); color:var(--deep); font:400 18px/34px 'Bungee', system-ui, sans-serif; }
   /* the small print: one calm group, 18 px of the window from its bottom, never under 14 px of the window at 720 high */
   #startSmall { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(18px / var(--s, 1) - var(--lb, 0px)); width:max-content; display:flex; flex-direction:column; align-items:center; gap:2px;
     padding:4px 14px; border-radius:12px; background:rgba(12,10,32,.82); font:700 max(15px, calc(14px / var(--s, 1))) 'Rajdhani'; letter-spacing:.06em; color:var(--muted); }
@@ -141,9 +146,10 @@
           <h1>BACK ALLEY<br>ARCADE</h1>
           <div id="startState" role="status"><div id="startHead"></div><p id="startMsg"></p></div>
           <div id="startAct"><button id="startBtn" type="button" aria-describedby="startHead startMsg" hidden></button></div>
+          <ol id="startHow" aria-label="How it works"><li>Start a room on this computer</li><li>Scan the code with your phones</li><li>Pick a game and play</li></ol>
           <div id="startSmall">
             <p id="startJoin">Joining with a phone or tablet? <a href="/join">Go to /join</a></p>
-            <div id="startFoot"><span>Voice by ElevenLabs</span> · <a href="/credits.txt" target="_blank" rel="noopener">Credits</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a></div>
+            <div id="startFoot"><span>Voice by ElevenLabs</span> · <a href="/credits.txt" target="_blank" rel="noopener">Credits</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/feedback" target="_blank" rel="noopener">Feedback</a></div>
           </div>
         </div>
         <div id="picture"></div>

@@ -42,6 +42,7 @@ export function mountTabPage({ socket, MSG, players, startSound, shut }) {
     $("startMsg").textContent = (state === "error" && message) || text;
     btn.textContent = action;
     btn.hidden = !action;
+    $("startHow").hidden = state !== "idle";
     panel.classList.remove("done");
     const box = $("startState"); // words too long for the sign get a slab of its inside to scroll in
     box.classList.remove("long");
