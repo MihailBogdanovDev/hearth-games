@@ -94,7 +94,7 @@ export function createGame(ctx, opts = {}) {
 
   /** `bot`: a lobby bot (docs/16 §3) — a team member that is always ready and never drives a body.
    * @typedef {{ id: string, name: string, color: string, team: Team, ready: boolean, switchedAt: number, joinedAt: number,
-   *   dx: number, dy: number, body: string | null, sinceSwitch: number, buzzN: number, buzzMs: number | number[], bot: boolean }} Human */
+   *   dx: number, dy: number, body: string | null, sinceSwitch: number, buzzN: number, buzzMs: number | number[], bot: boolean, char: string | null }} Human */
   /** @typedef {{ id: string, team: Team, slot: Slot, controlledBy: string | null, x: number, y: number, vx: number, vy: number,
    *   fx: number, fy: number, dx: number, dy: number, charging: boolean, chargeT: number, passing: boolean, passT: number,
    *   headIntent: number, headShot: boolean, tackleT: number, stumbleT: number, recoverT: number, shieldT: number, lungeV: number, lunge: boolean, trickWindow: number, trickT: number, trickCd: number, trickKind: string | null, trickVx: number, trickVy: number, trickTurn: number, downT: number,
@@ -144,6 +144,8 @@ export function createGame(ctx, opts = {}) {
   const sid = (id) => (id && bodies.get(id)?.controlledBy) || id;
   /** @param {Human} h */
   const bodyOf = (h) => (h.body ? bodies.get(h.body) : undefined);
+  /** The character of the only phone on a side: whoever switches between its footballers sees it on both (docs/40 §7). @param {Team} team */
+  const soleChar = (team) => { const hs = phones().filter((h) => h.team === team); return hs.length === 1 ? hs[0].char : null; };
   /** Record a touch by a body or keeper, with who drives it right now. @param {string} id */
   const setTouch = (id) => { ball.lastTouch = id; ball.touchSid = sid(id); };
   /** Mid-action: charging, holding PASS, tackling, or waiting to head. @param {Footballer} f */
@@ -899,7 +901,7 @@ export function createGame(ctx, opts = {}) {
     onPlayerJoin(p) {
       const bot = p.bot === true;
       humans.set(p.id, { id: p.id, name: String(p.name).slice(0, 12), color: p.color, team: provisionalTeam(people()),
-        ready: bot, switchedAt: ++seq, joinedAt: seq, dx: 0, dy: 0, body: null, sinceSwitch: Infinity, buzzN: 0, buzzMs: 0, bot });
+        ready: bot, switchedAt: ++seq, joinedAt: seq, dx: 0, dy: 0, body: null, sinceSwitch: Infinity, buzzN: 0, buzzMs: 0, bot, char: p.char ?? null });
       botBalance();
       lineup();
     },
@@ -1052,7 +1054,7 @@ export function createGame(ctx, opts = {}) {
             x: f.x, y: f.y, fx: f.fx, fy: f.fy, charge: f.charging ? Math.min(1, f.chargeT / CHARGE_FULL) : 0,
             charging: f.charging, ready: h ? h.ready : true, tackling: f.tackleT > 0, shielding: f.shieldT > 0, stumbling: f.stumbleT > 0,
             down: f.downT > 0, trick: f.trickT > 0 ? f.trickKind : null, trickWindow: f.trickWindow, score, clock,
-            body: f.id, haptic: h ? { n: h.buzzN, ms: h.buzzMs } : null,
+            body: f.id, haptic: h ? { n: h.buzzN, ms: h.buzzMs } : null, look: h ? h.char : soleChar(f.team),
             siuu: h && match.phase === "celebrate" && siuu.armed && h.id === siuu.by ? "Double-tap PASS: SIUU!" : h && siuuDone && match.phase === "celebrate" && h.id === match.lastGoal?.scorer ? "SIUU!" : null,
             passTo: h && ball.owner === f.id && live() ? passPreview(f) : null,
           };

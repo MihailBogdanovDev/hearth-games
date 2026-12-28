@@ -190,20 +190,51 @@ test("admin passes to the next earliest human (a local phone) when the remote ad
   } finally { b.close(); }
 });
 
-test("a kicked tunnel phone can't come straight back with a new token (review #2)", async () => {
+/** Resolves with "joined" or the refusal, whenever the answer comes. @param {any} s @param {string} code @param {string} token @returns {Promise<string>} */
+const tryJoin = (s, code, token) => new Promise((r) => {
+  s.on("joined", () => r("joined")); s.on("join-err", (/** @type {any} */ e) => r(e.reason));
+  s.emit("join", { code, name: token, token });
+});
+/** The big screen blocks a seated phone; resolves once that phone is cut off. @param {any} b @param {any} s @param {string} token */
+const kick = (b, s, token, block = true) => new Promise((r) => { s.on("disconnect", r); b.host.emit("kick", { playerId: b.room.players.get(token)?.id, block }); });
+const until = async (/** @type {() => boolean} */ ok) => { while (!ok()) await wait(5); };
+
+test("a blocked tunnel phone can't come straight back, from any address", async () => {
   const b = await boot();
   try {
     const s1 = sockVia(b, "203.0.113.9");
     await joinAs(s1, b.room.code, "tok-1");
-    b.host.emit("kick", { playerId: b.room.players.get("tok-1")?.id }); await wait(60);
-    const s2 = sockVia(b, "203.0.113.9"), errs = [];
-    s2.on("join-err", (e) => errs.push(e.reason));
-    s2.emit("join", { code: b.room.code, name: "again", token: "tok-2" }); await wait(80);
-    assert.ok(!b.room.players.has("tok-2"));
-    assert.match(String(errs[0]), /removed/);
-    const other = sockVia(b, "198.51.100.7");
-    await joinAs(other, b.room.code, "tok-3"); // someone else online is still welcome
-    assert.ok(b.room.players.has("tok-3"));
+    await kick(b, s1, "tok-1");
+    assert.match(await tryJoin(sockVia(b, "203.0.113.9"), b.room.code, "tok-1"), /come back/);
+    assert.match(await tryJoin(sockVia(b, "198.51.100.7"), b.room.code, "tok-1"), /come back/, "nor over mobile data");
+    assert.equal(b.room.players.size, 0);
+  } finally { b.close(); }
+});
+
+test("two phones behind one address: blocking one leaves the other seated, and a third can still join", async () => {
+  const b = await boot();
+  try {
+    const home = "203.0.113.9", ann = sockVia(b, home), bob = sockVia(b, home);
+    await joinAs(ann, b.room.code, "ann"); await joinAs(bob, b.room.code, "bob");
+    await kick(b, ann, "ann");
+    assert.ok(b.room.players.get("bob")?.connected, "the neighbour keeps playing");
+    assert.equal(await tryJoin(sockVia(b, home), b.room.code, "bob"), "joined", "and may reconnect");
+    assert.equal(await tryJoin(sockVia(b, home), b.room.code, "cat"), "joined", "a new phone on the same Wi-Fi is welcome");
+    assert.match(await tryJoin(sockVia(b, home), b.room.code, "ann"), /come back/);
+  } finally { b.close(); }
+});
+
+test("removing a phone that already lost its connection only frees the seat: it may come back", async () => {
+  const b = await boot();
+  try {
+    const home = "203.0.113.9", ann = sockVia(b, home);
+    await joinAs(ann, b.room.code, "ann");
+    ann.close();
+    await until(() => b.room.players.get("ann")?.connected === false);
+    b.host.emit("kick", { playerId: b.room.players.get("ann")?.id });
+    await until(() => !b.room.players.has("ann"));
+    assert.equal(await tryJoin(sockVia(b, home), b.room.code, "bob"), "joined");
+    assert.equal(await tryJoin(sockVia(b, home), b.room.code, "ann"), "joined");
   } finally { b.close(); }
 });
 

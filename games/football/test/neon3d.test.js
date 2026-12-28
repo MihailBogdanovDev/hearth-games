@@ -7,6 +7,7 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLIPS_NEEDED } from "../screen/anim3d.js";
 import { parseGlb, writeGlb, trimAnims, OUT, SKINS } from "../tools/build-crew3d.js";
+import { CREW_V2 } from "../screen/crew-pick.js";
 
 /** A value that accepts any property read, call, construction and assignment. */
 function stub() {
@@ -26,10 +27,11 @@ const log = { disposed: 0, rendered: 0, renderers: 0, forced: 0 };
 /** A recording WebGL2 context for the pacing test (renderer.getContext()); null = the stub, as everywhere else. @type {any} */ let fakeGl = null;
 const clip = (name) => ({ name, tracks: [{ name: "DEF-hips.position", values: new Float32Array(6), clone() { return { ...this, values: new Float32Array(this.values) }; } }], clone() { return { ...this, tracks: this.tracks.map((t) => t.clone()) }; } });
 const gltf = (clips = []) => ({ animations: clips, scene: { traverse(cb) { cb({ name: "DEF-hips", position: { x: 0, y: 0.05, z: 0.9 } }); } } });
-let clipNames = CLIPS_NEEDED, celebrateFails = false;
+let clipNames = CLIPS_NEEDED, celebrateFails = false, v2Fails = false;
+/** @type {string[]} */ const loads = [];
 const THREE_STUB = new Proxy({}, {
   get(_t, k) {
-    if (k === "GLTFLoader") return class { loadAsync(url) { if (String(url).endsWith("celebrate.glb")) return celebrateFails ? Promise.reject(new Error("404")) : Promise.resolve(gltf(["snaps", "dart", "riot", "ringo", "silk", "christy"].map((c) => clip("CEL_" + c)))); return Promise.resolve(gltf(String(url).endsWith("anims.glb") ? clipNames.map(clip) : [])); } };
+    if (k === "GLTFLoader") return class { loadAsync(url) { loads.push(String(url)); if (v2Fails && String(url).includes("crew3d_v2/")) return Promise.reject(new Error("404")); if (String(url).endsWith("celebrate.glb")) return celebrateFails ? Promise.reject(new Error("404")) : Promise.resolve(gltf(["snaps", "dart", "riot", "ringo", "silk", "christy"].map((c) => clip("CEL_" + c)))); return Promise.resolve(gltf(String(url).endsWith("anims.glb") ? clipNames.map(clip) : [])); } };
     if (k === "cloneSkinned") return () => stub();
     if (k === "WebGLRenderer") return class { constructor() { log.renderers++; return new Proxy(stub(), { get: (t, p) => p === "render" ? () => { log.rendered++; fakeGl?.order.push("render"); } : p === "getContext" && fakeGl ? () => fakeGl : p === "dispose" ? () => { log.disposed++; } : p === "forceContextLoss" ? () => { log.forced++; } : p === "getPixelRatio" ? () => 1 : t[p] }); } };
     return stub();
@@ -233,6 +235,20 @@ test("celebrate.glb adds the six CEL_ clips; when it fails to load the game warn
   const warns = []; const w = console.warn; console.warn = (...a) => warns.push(a.join(" "));
   try { const no = await loadCrew("file:///x/"); assert.equal(Object.keys(no.clips).length, CLIPS_NEEDED.length); assert.ok(!no.clips.CEL_riot); } finally { console.warn = w; celebrateFails = false; }
   assert.equal(warns.length, 1);
+});
+
+test("crew v2: Snaps loads from assets/crew3d_v2/, and from crew3d/ with one warning a skin when that fails; a loader told no crew asks for no v2 file", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const snaps = () => loads.filter((u) => u.endsWith("snaps_skin.glb"));
+  loads.length = 0; assert.equal((await loadCrew("file:///x/assets/crew3d/")).v2.size, 0);
+  assert.deepEqual(snaps(), ["file:///x/assets/crew3d/snaps_skin.glb"]);
+  loads.length = 0; assert.deepEqual([...(await loadCrew("file:///x/assets/crew3d/", "v2")).v2], CREW_V2);
+  assert.deepEqual(snaps(), ["file:///x/assets/crew3d_v2/snaps_skin.glb"]);
+  assert.equal(warn.mock.callCount(), 0);
+  loads.length = 0; v2Fails = true;
+  try { const got = await loadCrew("file:///x/assets/crew3d/", "v2"); assert.ok(got.skins.snaps); assert.equal(got.v2.size, 0, "the fallback counts as v1"); } finally { v2Fails = false; }
+  assert.deepEqual(snaps(), ["file:///x/assets/crew3d_v2/snaps_skin.glb", "file:///x/assets/crew3d/snaps_skin.glb"]);
+  assert.equal(warn.mock.callCount(), CREW_V2.length);
 });
 
 // ---------- the asset build ----------

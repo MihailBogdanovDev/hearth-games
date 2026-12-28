@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { bakeTrack, pointAt } from "../track.js";
 import { downtown } from "../tracks/downtown.js";
 import { GLB_TRACK_IDS } from "../tracks/index.js";
+import { CREW_V2 } from "../screen/crew-pick.js";
 
 /** A value that accepts any property read, call, construction and assignment. */
 function stub() {
@@ -21,7 +22,7 @@ function stub() {
     construct() { return stub(); },
   });
 }
-const gl = { clones: 0, failRender: false, renderers: 0, rendered: 0, viewports: /** @type {number[][]} */ ([]), scissor: 0, ratios: /** @type {number[]} */ ([]), disposed: 0, failGL: false, glb: false, loads: /** @type {string[]} */ ([]),
+const gl = { clones: 0, failRender: false, renderers: 0, rendered: 0, viewports: /** @type {number[][]} */ ([]), scissor: 0, ratios: /** @type {number[]} */ ([]), disposed: 0, failGL: false, glb: false, failV2: false, loads: /** @type {string[]} */ ([]),
   actions: /** @type {string[]} */ ([]), made: /** @type {string[]} */ ([]), failCel: false, clipTracks: /** @type {Record<string, string[]>} */ ({}) };
 const CREW_CLIPS = ["Idle_Loop", "MX_Cheer", "MX_Victory", "MX_Defeated", "MX_Keeper_Throw", "MX_Hit_Legs", "MX_Spin_Move", "MX_Fallen_Idle"]
   .map((name) => ({ name, duration: 1, tracks: ["DEF-upper_armL.quaternion", "DEF-head.quaternion", "DEF-thighL.quaternion", "DEF-hips.position"].map((n) => ({ name: n })) }));
@@ -32,6 +33,7 @@ const THREE_STUB = new Proxy({}, {
       return class {
         loadAsync(/** @type {string} */ url) {
           gl.loads.push(String(url));
+          if (gl.failV2 && String(url).includes("crew3d_v2/")) return Promise.reject(new Error("404"));
           if (gl.failCel && String(url).endsWith("celebrate.glb")) return Promise.reject(new Error("404"));
           if (String(url).includes("/tracks/") && !gl.glb) return Promise.reject(new Error("404"));
           return Promise.resolve({ scene: stub(), animations: String(url).endsWith("anims.glb") ? CREW_CLIPS : String(url).endsWith("celebrate.glb") ? CEL_CLIPS : [] });
@@ -190,7 +192,7 @@ test("track: procedural fallback while the GLB is missing, the GLB when it exist
   const a = await boot(state(1));
   assert.equal(/** @type {any} */ (globalThis).__racer3d.track, "downtown:procedural");
   assert.ok(gl.loads.some((u) => u.endsWith("/tracks/downtown.glb")), "it tried the GLB first");
-  assert.ok(gl.loads.some((u) => u.endsWith("karts/kart_street.glb")) && gl.loads.some((u) => u.endsWith("crew3d/dart_skin.glb")));
+  assert.ok(gl.loads.some((u) => u.endsWith("karts/kart_street.glb")) && gl.loads.some((u) => u.endsWith("crew3d_v2/dart_skin.glb")));
   a.unmount();
   gl.glb = true;
   const b = await boot(state(1));
@@ -565,4 +567,30 @@ test("?perf=1 (perf.js) wires in without breaking a frame, and without the flag 
     scr.unmount();
     assert.equal(g.__perf, undefined, "unmount removes it");
   } finally { g.location = PLAIN; }
+});
+
+test("crew v2 (docs/36): Snaps loads from crew3d_v2/, and from crew3d/ with one warning a skin when that fails; a loader told no crew asks for no v2 file", async (t) => {
+  const { loadKartAssets } = await import("../screen/karts3d.js");
+  const warn = t.mock.method(console, "warn", () => {});
+  const snaps = () => gl.loads.filter((u) => u.endsWith("snaps_skin.glb"));
+  gl.loads.length = 0; await loadKartAssets("file:///x/");
+  assert.deepEqual(snaps(), ["file:///x/crew3d/snaps_skin.glb"]);
+  gl.loads.length = 0; await loadKartAssets("file:///x/", "v2");
+  assert.deepEqual(snaps(), ["file:///x/crew3d_v2/snaps_skin.glb"]);
+  assert.equal(warn.mock.callCount(), 0);
+  gl.loads.length = 0; gl.failV2 = true;
+  try { assert.ok((await loadKartAssets("file:///x/", "v2")).skins.snaps); } finally { gl.failV2 = false; }
+  assert.deepEqual(snaps(), ["file:///x/crew3d_v2/snaps_skin.glb", "file:///x/crew3d/snaps_skin.glb"]);
+  assert.equal(warn.mock.callCount(), CREW_V2.length);
+});
+
+test("unmount drops the WebGL context on purpose: no 'context lost' warning", async () => {
+  const warn = console.warn; let n = 0; console.warn = () => { n++; };
+  try {
+    const scr = await boot(state(1));
+    const lost = listeners.webglcontextlost;
+    scr.unmount();
+    lost({ preventDefault() {} }); // the browser sends it a moment after forceContextLoss()
+    assert.equal(n, 0);
+  } finally { console.warn = warn; }
 });

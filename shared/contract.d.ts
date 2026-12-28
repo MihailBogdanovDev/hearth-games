@@ -17,6 +17,8 @@ export interface Player {
   /** True for a lobby bot (docs/16). Only games whose manifest says `bots: true` ever see one; such a
    * game must make its bots act inside `tick()` — no input or action ever arrives for them. */
   bot?: boolean;
+  /** Who they chose in the lobby: an id from shared/crew.js. Optional; a game that ignores it works as before. */
+  char?: string;
 }
 
 /** Clamped controller axes, already validated by the platform (each in [-1, 1]). `ax`/`ay` are the

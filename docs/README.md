@@ -1,6 +1,6 @@
-# Hearth: developer docs
+# Back Alley Arcade: developer docs
 
-These are a subset of the specs Hearth was built from. The AI agents worked from them, and they're the
+These are a subset of the specs Back Alley Arcade was built from. The AI agents worked from them, and they're the
 best way to understand how the code fits together. Some passages mention earlier versions of a game;
 the code is the final word.
 

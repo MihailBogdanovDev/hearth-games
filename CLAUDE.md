@@ -1,18 +1,18 @@
-# CLAUDE.md — Hearth
+# CLAUDE.md — Back Alley Arcade
 
 Conventions every AI (and human) session starts with. The short operational contract; the longer
 docs are in `docs/`.
 
 ## What this is
 
-**Hearth** is a local-first set of **couch party games**. The big screen (a computer) is the shared
+**Back Alley Arcade** is a local-first set of **couch party games**. The big screen (a computer) is the shared
 world; every phone is a controller (scan a QR or type a room code, no install). It's a **platform +
 game modules**, not a single game.
 
 - The platform owns: HTTP + Socket.IO, rooms + codes + QR, the player registry, the authoritative tick
   loop, state broadcast, and the big-screen + controller shells.
 - Each **game** is a self-contained module in `games/<id>/` that implements one **contract**:
-  `football` (Couch Cup), `racer` (Sofa Speedway), `fight` (Bonk Brawl). `games/_template/` is the
+  `football` (Couch Cup), `racer` (Sofa Speedway), `fight` (Bonk Brawl), `wrongturn` (Wrong Turn, rough). `games/_template/` is the
   copy-me skeleton.
 - Each game folder has its own `CLAUDE.md` with that game's rules.
 

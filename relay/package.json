@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
-  "description": "Hearth room registry, signalling and relay fallback (Cloudflare Worker + Durable Objects). docs/28.",
+  "description": "Back Alley Arcade room registry, signalling and relay fallback (Cloudflare Worker + Durable Objects). docs/28.",
   "scripts": {
     "build": "node scripts/build-public.js",
     "test": "node scripts/build-public.js && node --test test/*.test.js",
     "dev": "node scripts/build-public.js && wrangler dev",
-    "deploy": "node scripts/build-public.js && wrangler deploy"
+    "deploy": "node scripts/build-public.js && wrangler deploy --env=\"\""
   },
   "devDependencies": {
     "miniflare": "4.20260730.0",

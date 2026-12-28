@@ -1,6 +1,6 @@
 // @ts-check
-// Couch Cup sound (#63): every effect is synthesized with Web Audio, so there are no audio files to
-// license or ship. soundsFor(event) is a pure event → recipe mapping (unit-tested); play() renders
+// Couch Cup sound effects (#63): every one is synthesized with Web Audio. The recordings are elsewhere: the music and
+// crowd in music.js, the commentary and SIUU in voice.js (licences in CREDITS.md). soundsFor(event) is a pure event → recipe mapping (unit-tested); play() renders
 // recipes through the shell's audio context (window.__hearthAudio, unlocked by the 🔊 button).
 
 export const MAX_VOL = 0.25;
@@ -100,8 +100,8 @@ export function getBus(ac) {
   return a.__ccBus;
 }
 
-/** True when the shell's SOUND is on: a running AudioContext (the button only ever turns it on; an
- * explicit globalThis.__hearthMuted wins). */
+/** True when the shell's SOUND is on: a running AudioContext (its Off suspends it and
+ * sets globalThis.__hearthMuted, which wins). */
 export function audioOn() {
   const g = /** @type {any} */ (globalThis);
   return !!g.__hearthAudio && g.__hearthAudio.state === "running" && g.__hearthMuted !== true;
@@ -294,7 +294,7 @@ export function createSfx() {
     /** @param {any} e */
     play(e) {
       const ac = /** @type {AudioContext | null} */ (/** @type {any} */ (globalThis).__hearthAudio);
-      if (!ac) return;
+      if (!ac || /** @type {any} */ (globalThis).__hearthMuted === true) return; // Off: the shell's suspended context stays suspended
       if (ac.state !== "running") { ac.resume().catch(() => {}); return; } // e.g. suspended after the Mac slept
       for (const v of soundsFor(e)) voice(ac, v);
     },

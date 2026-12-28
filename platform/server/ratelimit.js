@@ -39,6 +39,8 @@ export const LIMITS = {
   bot: { capacity: 8, refillPerSec: 2 },      // host adding lobby bots: a room-full burst, then calm
   admin: { capacity: 10, refillPerSec: 2 },   // the admin phone's start/end/kick (docs/20 §2)
   action: { capacity: 30, refillPerSec: 15 }, // button mashing is fine; scripted floods are not
+  lobby: { capacity: 10, refillPerSec: 3 },   // picking a character and reacting (docs/40)
+  pick: { capacity: 10, refillPerSec: 0.5 },  // on top of lobby: every new character goes to the whole room
 };
 
 /**
@@ -53,9 +55,11 @@ export function makeLimiter(now = Date.now) {
     action: new Bucket(LIMITS.action.capacity, LIMITS.action.refillPerSec, now),
     bot: new Bucket(LIMITS.bot.capacity, LIMITS.bot.refillPerSec, now),
     admin: new Bucket(LIMITS.admin.capacity, LIMITS.admin.refillPerSec, now),
+    lobby: new Bucket(LIMITS.lobby.capacity, LIMITS.lobby.refillPerSec, now),
+    pick: new Bucket(LIMITS.pick.capacity, LIMITS.pick.refillPerSec, now),
   };
   return {
-    /** @param {"join" | "input" | "action" | "bot" | "admin"} channel */
+    /** @param {"join" | "input" | "action" | "bot" | "admin" | "lobby" | "pick"} channel */
     allow(channel) { return buckets[channel].take(); },
   };
 }

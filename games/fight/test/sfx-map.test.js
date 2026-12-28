@@ -1,4 +1,4 @@
-// sfx.js (docs/34 §7, §8): synthesized only; every event of docs/34 §8's list is mapped to a sound or listed as silent, and the map holds exactly that list.
+// sfx.js (docs/34 §7, §8): synthesized effects and the recorded bell's strikes (music.test.js); every event of docs/34 §8's list is mapped to a sound or listed as silent, and the map holds exactly that list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -42,7 +42,10 @@ test("gloves: light vs heavy; the ult has its own sounds; blocks, bells and roar
   assert.ok(riser.length > 0 && boom.length > 0 && riser.some((v) => v.dur > 1.5 && v.freqEnd > v.freq), "a rising sweep over the shot");
   assert.ok(total(boom) > total(heavy), "the impact is the biggest sound");
   assert.ok(soundsFor({ t: "block" }).length > 0 && soundsFor({ t: "ultStart" }).length > 0);
-  assert.ok(soundsFor({ t: "round", round: 1 }).some((v) => v.kind === "tone" && v.freq >= 500), "a bell is a tone");
+  const strikes = (e) => soundsFor(e).filter((v) => v.kind === "bell").map((v) => v.at);
+  assert.deepEqual(strikes({ t: "fight" }), [0], "one strike with FIGHT!"); assert.deepEqual(strikes({ t: "round", round: 1 }), [], "none with ROUND n");
+  assert.deepEqual(strikes({ t: "timeup" }), [0]); assert.deepEqual(strikes({ t: "finish" }), [0, 0.28, 0.56], "three quick ones when the match is over");
+  assert.deepEqual(strikes({ t: "sudden" }), [], "time up has struck already");
   const roar = (e) => soundsFor(e).filter((v) => v.kind === "noise" && v.dur >= 1.5);
   assert.ok(roar({ t: "ko", on: "p2" }).length > 0 && roar({ t: "finish", winner: "p1" }).length > 0);
   assert.equal(soundsFor({ t: "combo", n: 2 }).length, 0, "a 2-hit is no combo"); assert.ok(soundsFor({ t: "combo", n: 5 }).length > 0);
@@ -50,9 +53,9 @@ test("gloves: light vs heavy; the ult has its own sounds; blocks, bells and roar
   assert.deepEqual(soundsFor(null), []); assert.deepEqual(soundsFor({ t: "nonsense" }), []); assert.deepEqual(soundsFor({ t: "walkout" }), []);
 });
 
-test("every voice is synthesized and quiet enough (no files, no speech), and the crowd bed follows the meters", () => {
+test("every voice is synthesized (or the bell) and quiet enough (no speech), and the crowd bed follows the meters", () => {
   for (const t of docEvents()) for (const e of [{ t, ...SAMPLE }, { t, ...SAMPLE, on: true, impact: true }]) for (const v of soundsFor(e)) {
-    assert.ok(v.kind === "tone" || v.kind === "noise"); assert.ok(v.vol > 0 && v.vol <= MAX_VOL && v.dur > 0 && v.dur < 8, t);
+    assert.ok(v.kind === "tone" || v.kind === "noise" || v.kind === "bell"); assert.ok(v.vol > 0 && v.vol <= MAX_VOL && v.dur > 0 && v.dur < 8, t);
   }
   assert.ok(crowdBed(1).gain > crowdBed(0).gain && crowdBed(0).gain > 0 && crowdBed(1).freq >= crowdBed(0).freq);
   assert.equal(cheerLevel({ a: 0, b: 0 }), 0); assert.equal(cheerLevel({ a: 100, b: 100 }), 1); assert.ok(cheerLevel({ a: 100, b: 0 }) > 0.3 && cheerLevel({ a: 100, b: 0 }) < 0.7);

@@ -18,7 +18,7 @@ const POSES = here("../assets/poses.glb");
 const glb = () => parseGlb(readFileSync(POSES));
 const meta = () => JSON.parse(readFileSync(here("../assets/clips.json"), "utf8"));
 const rig = () => parseGlb(readFileSync(here("../../racer/assets/crew3d/anims.glb")));
-const NAMES = ["HIT_Leg", "HIT_Block", "CTR_Stance", "AIR_Hit", "WALL_Splat", "FIST"];
+const NAMES = ["HIT_Leg", "HIT_Block", "CTR_Stance", "AIR_Hit", "WALL_Splat", "FIST", "SNP_Tail_Whip", "SNP_Dive", "SNP_Roll_A", "SNP_Roll_B", "SNP_Chomp", "SNP_Jaws", "SNP_Spin_A", "SNP_Spin_B"];
 const ADDITIVE = ["HIT_Leg", "HIT_Block"];
 
 test("poses.glb is within 300 KB and holds exactly the gap clips of clips.js", () => {
@@ -40,9 +40,9 @@ test("clips.json: every pose clip has dur / loop / root, the additive ones are f
   for (const d of POSE_CLIPS) assert.equal(!!d.additive, ADDITIVE.includes(d.name), `${d.name} flag in clips.js`);
 });
 
-test("durations: HIT_Leg 0.35 s, HIT_Block 0.2 s (the research table), CTR_Stance 1.2 s, AIR_Hit 0.5 s, WALL_Splat 0.4 s, dur is the last key", () => {
+test("durations: HIT_Leg 0.35 s, HIT_Block 0.2 s (the research table), CTR_Stance 1.2 s, AIR_Hit 0.5 s, WALL_Splat 0.4 s, Snaps' own as long as their moves; dur is the last key", () => {
   const m = meta(), clips = readClips(glb());
-  for (const [n, d] of /** @type {[string, number][]} */ ([["HIT_Leg", 0.35], ["HIT_Block", 0.2], ["CTR_Stance", 1.2], ["AIR_Hit", 0.5], ["WALL_Splat", 0.4]])) assert.ok(Math.abs(m[n].dur - d) < 0.02, `${n} dur ${m[n].dur}`);
+  for (const [n, d] of /** @type {[string, number][]} */ ([["HIT_Leg", 0.35], ["HIT_Block", 0.2], ["CTR_Stance", 1.2], ["AIR_Hit", 0.5], ["WALL_Splat", 0.4], ["SNP_Jaws", 1], ["SNP_Spin_A", 2.5], ["SNP_Spin_B", 2.5], ["SNP_Tail_Whip", 27 / 30], ["SNP_Dive", 34 / 30], ["SNP_Roll_A", 22 / 30], ["SNP_Roll_B", 20 / 30], ["SNP_Chomp", 25 / 30]])) assert.ok(Math.abs(m[n].dur - d) < 0.02, `${n} dur ${m[n].dur}`);
   for (const n of NAMES) { const t = clips[n].times; assert.ok(Math.abs(m[n].dur - t[t.length - 1]) < 1e-3, `${n} dur`); }
 });
 
@@ -110,10 +110,10 @@ test("CTR_Stance loops: it closes and sways (more than the two end keys); nothin
   for (const n of NAMES) assert.equal(m[n].loopFrom, undefined, `${n} has no loopFrom`);
 });
 
-test("the full-body poses are real poses: AIR_Hit and WALL_Splat leave the rest pose, are not additive and start in the guard (not the T-pose)", () => {
+test("the full-body poses are real poses: AIR_Hit, WALL_Splat and Snaps' own leave the rest pose, are not additive and start in the guard (not the T-pose)", () => {
   const g = glb(), clips = readClips(g);
   const node = (/** @type {string} */ n) => g.json.nodes.find((/** @type {any} */ x) => x.name === n);
-  for (const n of ["AIR_Hit", "WALL_Splat", "CTR_Stance"]) {
+  for (const n of ["AIR_Hit", "WALL_Splat", "CTR_Stance", "SNP_Tail_Whip", "SNP_Dive", "SNP_Chomp"]) {
     const t = clips[n].tracks.find((x) => x.path === "rotation" && x.node === "DEF-upper_arm.L");
     assert.ok(t); const r = node("DEF-upper_arm.L").rotation || [0, 0, 0, 1];
     let d = 0; for (let c = 0; c < 4; c++) d += t.values[c] * r[c];

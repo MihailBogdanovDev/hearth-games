@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Back Alley Arcade — Privacy</title>
+<style>
+  :root { color-scheme:dark; }
+  body { margin:0; background:#0A1738; color:#FFF1D0; font:18px/1.55 system-ui, -apple-system, sans-serif; }
+  main { max-width:34em; margin:0 auto; padding:28px 20px 48px; }
+  h1 { margin:0 0 8px; color:#FF3D8B; font-size:30px; }
+  h2 { margin:28px 0 4px; color:#FFB43B; font-size:20px; }
+  p { margin:8px 0; }
+  a { color:#46E3E8; display:inline-block; padding:10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">&larr; Back to Back Alley Arcade</a>
+  <h1>Privacy</h1>
+  <p>No accounts, no cookies, no analytics, no ads.</p>
+
+  <h2>What you type</h2>
+  <p>A nickname. It goes to the computer that hosts your room. The people in the room and anyone watching it see it.
+  It is never saved to disk there, and it is gone when the host closes or reloads the page.</p>
+  <p>If the host blocks a phone, the computer that hosts the room keeps that phone's random ID in memory, to keep it out, until the room ends. It also remembers the random IDs of the last 64 phones the host removed, so that they can join again. A phone has a separate ID for each web address it uses.</p>
+
+  <h2>What your own browser remembers</h2>
+  <p>A phone keeps your nickname, a random ID that gets you your seat back, the character you chose last, the last room code and a few settings
+  about the controller. The host's browser tab keeps its room code and the secret that lets it reopen the room,
+  until the tab is closed. If the 3D lobby runs too slowly, the big screen's browser switches to the simple lobby and
+  remembers that until the 3D one is switched back on. Clearing this site's data removes all of it.</p>
+
+  <h2>Who can see your internet address</h2>
+  <p>Phones and watchers connect directly to the host's computer when they can, so <strong>the host's browser can
+  see your internet address</strong>, and you can see the host's. To find each other, devices also ask Cloudflare's
+  STUN service, which sees their addresses.</p>
+
+  <h2>What our server does</h2>
+  <p>Cloudflare serves this site and runs the small server that helps devices find each other, so it receives your
+  internet address like any website does.</p>
+  <p>When you join, your nickname, your seat ID and the details devices need to find each other pass through that
+  server. Until a direct connection is up, or if your network blocks one, all the game's messages do too. It stores none of this.</p>
+  <p>For each room it saves a secret for the host, the times the room was made and last had a host, and how many
+  messages it passed on that day (only a number, nothing about who sent them), under the room code.</p>
+  <p>While a room is open, the server keeps each phone's and the host's internet address with their connections, until
+  they close. To limit rooms per home, it saves a scrambled form of the host's internet address, with that home's open
+  room codes and how much they were used today. This is kept while a room is open and for up to a day after. To limit
+  code guessing and new rooms, it also holds internet addresses in its memory for a while. It passes each phone's
+  address to the host, so the host's tab can limit code guessing too.</p>
+
+  <h2>Room codes</h2>
+  <p>A room ends 30 minutes after its host has left. Then its code stops working, and within a few minutes what the
+  server saved for it is deleted, except a note that the code expired, kept for a day.</p>
+</main>
+</body>
+</html>

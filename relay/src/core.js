@@ -8,6 +8,14 @@ export const MAX_FRAME = 64 * 1024; // serialized bytes
 export const DEFAULT_BUDGET = 200_000; // relay messages per room per UTC day (docs/28 §Budget)
 export const BUDGET_REASON =
   "This room has used its online relay allowance for today — join from the same Wi-Fi as the host";
+// limits per home (docs/39 §2, §3); a home is the ipKey of its host's address
+export const MAX_OPEN_ROOMS = 5;
+export const STALE_MS = 12 * 60_000; // a room that stops reporting counts as closed
+export const HOME_BUDGET = 400_000; // frames a home's rooms may receive per UTC day
+export const REPORT_FRAMES = 5000;
+export const FLOOD_CODE = 4029; // the close code of a sender that does not stop
+export const FLOOD_REASON = "too many messages";
+export const SPENT_REASON = "spent"; // to the host: the room has stopped relaying, send no more relay frames today
 
 /** @param {() => number} [rng] */
 export function makeCode(rng = Math.random) {
@@ -38,13 +46,17 @@ function tooBig(frame) {
   } catch { return true; }
 }
 
-const utcDay = (/** @type {number} */ t) => Math.floor(t / 86_400_000);
+export const utcDay = (/** @type {number} */ t) => Math.floor(t / 86_400_000);
+/** Whole seconds until the day's counts reset. Sent along, so that nobody's own date decides how long to stay quiet. */
+const secondsLeft = (/** @type {number} */ t) => Math.ceil(((utcDay(t) + 1) * 86_400_000 - t) / 1000);
 
 export const MAX_PHONES = 16; // sockets per room (docs/28 §Safety); a game night is ~8
 export const TOMBSTONE_MS = 24 * 3_600_000; // an expired room answers 410 this long, then is forgotten
 // Per-phone token buckets (burst, per second). Relay sits above the platform's ~15-20 msg/s per phone.
 const RELAY_BUCKET = { cap: 40, perSec: 25 };
 const SIG_BUCKET = { cap: 30, perSec: 5 };
+const STRIKES = { cap: 300, perSec: 1 }; // a phone's dropped frames: they are billed all the same (docs/39 §3)
+const HOST_BUCKET = { cap: 1000, perSec: 250 }; // 16 relayed phones need 160 a second
 
 /** @typedef {{ tokens: number, last: number }} Tokens */
 /** Take one token; false (and no change) when empty. @param {Tokens} b @param {{ cap: number, perSec: number }} cfg @param {number} t */
@@ -57,22 +69,28 @@ function take(b, cfg, t) {
 }
 
 export class RoomCore {
-  /** @param {{ code: string, secret: string, now?: () => number, budget?: number, hostLeftAt?: number, createdAt?: number }} o */
-  constructor({ code, secret, now = Date.now, budget = DEFAULT_BUDGET, hostLeftAt, createdAt }) {
+  /** @param {{ code: string, secret: string, now?: () => number, budget?: number, hostLeftAt?: number, createdAt?: number, day?: number, used?: number }} o */
+  constructor({ code, secret, now = Date.now, budget = DEFAULT_BUDGET, hostLeftAt, createdAt, day, used }) {
     this.code = code;
     this.secret = secret;
     this._now = now;
     this.budget = budget;
     /** @type {((f: object) => void) | null} */ this.host = null;
-    /** @type {Map<string, { ip: string, send: (f: object) => void, path: string, relay: Tokens, sig: Tokens, notifiedDay: number }>} */ this.phones = new Map();
+    /** @type {Map<string, { ip: string, send: (f: object) => void, path: string, relay: Tokens, sig: Tokens, strikes: Tokens, notifiedDay: number, down: boolean }>} */ this.phones = new Map();
     this.createdAt = createdAt ?? now();
     this.hostLeftAt = hostLeftAt ?? this.createdAt; // "since creation if it never connected"
-    this.day = utcDay(now());
-    this.used = 0;
+    this.day = day ?? utcDay(now());
+    this.used = used ?? 0;
+    /** @type {number | undefined} the UTC day the host's home ran out */ this.spentDay = undefined;
+    this.hostTokens = this._full(HOST_BUCKET); // full only here: connecting again must not refill it (docs/39 §3)
+    /** @type {number | undefined} the UTC day this host connection was told "spent" */ this.told = undefined;
     this.direct = 0;
     this.relayed = 0;
-    this.relayMsgs = 0; // lifetime, for docs/28 R10
+    this.relayMsgs = 0; // since this object last woke (docs/28 R10): not kept through a sleep, a loss we accept
   }
+
+  /** @param {{ cap: number }} cfg */
+  _full(cfg) { return { tokens: cfg.cap, last: this._now() }; }
 
   /** @param {string} s */
   checkSecret(s) { return safeEqual(s, this.secret); }
@@ -81,29 +99,46 @@ export class RoomCore {
 
   /** @param {(f: object) => void} send */
   hostOpen(send) {
-    this.host = send;
+    this.hostRestore(send);
+    this.told = undefined; // a new connection has heard nothing
+    // Every phone hears "host offline" exactly once before a new host's relay-hello, even when the old one's close was never seen.
+    for (const p of this.phones.values()) { if (!p.down) this._offline(p); p.down = false; }
     // A (re)connecting host learns who is already waiting.
     for (const [id, p] of this.phones) send({ t: "phone-open", id, ip: p.ip });
+    this._tellSpent();
   }
+
+  /** @param {{ send: (f: object) => void, down: boolean }} p */
+  _offline(p) {
+    p.down = true;
+    p.send({ t: "error", reason: "host offline" });
+  }
+
+  /** The host of a room rebuilt after sleep: it already knows its phones. @param {(f: object) => void} send */
+  hostRestore(send) { this.host = send; }
 
   hostClose() {
     this.host = null;
     this.hostLeftAt = this._now();
-    for (const p of this.phones.values()) p.send({ t: "error", reason: "host offline" });
+    for (const p of this.phones.values()) this._offline(p);
   }
 
-  /** What to persist so a rebuilt room keeps its expiry clock. */
-  snapshot() { return { secret: this.secret, createdAt: this.createdAt, hostLeftAt: this.host ? this._now() : this.hostLeftAt }; }
+  /** What to persist so a rebuilt room keeps its expiry clock and the day's allowance. */
+  snapshot() { return { secret: this.secret, createdAt: this.createdAt, hostLeftAt: this.host ? this._now() : this.hostLeftAt, day: this.day, used: this.used }; }
 
-  /** @param {string} id @param {string} ip @param {(f: object) => void} send @returns {boolean} false when the room is full */
-  phoneOpen(id, ip, send) {
-    if (this.phones.size >= MAX_PHONES) { send({ t: "error", reason: "room is full" }); return false; }
-    const t = this._now();
+  /**
+   * @param {string} id @param {string} ip @param {(f: object) => void} send
+   * @param {{ path: string, notifiedDay: number, down: boolean }} [restore] a phone of a room rebuilt after sleep: the host is not told again
+   * @returns {boolean} false when the room is full
+   */
+  phoneOpen(id, ip, send, restore) {
+    if (!restore && this.phones.size >= MAX_PHONES) { send({ t: "error", reason: "room is full" }); return false; }
     this.phones.set(id, {
-      ip, send, path: "", notifiedDay: -1,
-      relay: { tokens: RELAY_BUCKET.cap, last: t }, sig: { tokens: SIG_BUCKET.cap, last: t },
+      ip, send, path: restore?.path ?? "", notifiedDay: restore?.notifiedDay ?? -1, down: restore?.down ?? false,
+      relay: this._full(RELAY_BUCKET), sig: this._full(SIG_BUCKET), strikes: this._full(STRIKES), // full: they refill while a room sleeps
     });
-    this.host?.({ t: "phone-open", id, ip });
+    if (restore) this._recount();
+    else this.host?.({ t: "phone-open", id, ip });
     return true;
   }
 
@@ -111,7 +146,7 @@ export class RoomCore {
   _overBudget(p) {
     if (p.notifiedDay === this.day) return;
     p.notifiedDay = this.day;
-    p.send({ t: "error", reason: BUDGET_REASON });
+    p.send({ t: "error", reason: BUDGET_REASON, left: secondsLeft(this._now()) });
   }
 
   /** @param {string} id */
@@ -121,29 +156,55 @@ export class RoomCore {
     this.host?.({ t: "phone-close", id });
   }
 
+  /** The host's home is over its share for `day`. @param {number} day */
+  markSpent(day) { this.spentDay = day; this._tellSpent(); }
+
+  /** Tell the host, once per connection and day, that the room has stopped relaying. */
+  _tellSpent() {
+    const d = utcDay(this._now());
+    if (!this.host || this.told === d || !(this.spentDay === d || (this.day === d && this.used >= this.budget))) return;
+    this.told = d;
+    this.host({ t: "error", reason: SPENT_REASON, left: secondsLeft(this._now()) });
+  }
+
   /** Count one relayed message against today's cap. @returns {boolean} allowed */
   _spend() {
     const d = utcDay(this._now());
     if (d !== this.day) { this.day = d; this.used = 0; }
-    if (this.used >= this.budget) return false;
+    if (this.used >= this.budget || this.spentDay === d) return false;
     this.used++;
     this.relayMsgs++;
     return true;
   }
 
+  /** Count one dropped frame against a phone. @param {{ send: (f: object) => void, strikes: Tokens }} p @returns {{ flood: true } | undefined} */
+  _strike(p) {
+    take(p.strikes, STRIKES, this._now());
+    if (p.strikes.tokens >= 1) return;
+    p.send({ t: "error", reason: FLOOD_REASON }); // ahead of the close, which can come seconds late
+    return { flood: true };
+  }
+
   /**
-   * @param {any} frame
-   * @returns {{ close?: string } | undefined} an instruction for the adapter
+   * @param {any} frame every one the host sends, unreadable ones as null
+   * @returns {{ close?: string, flood?: true } | undefined} an instruction for the adapter
    */
   fromHost(frame) {
+    if (!take(this.hostTokens, HOST_BUCKET, this._now())) {
+      this.host?.({ t: "error", reason: FLOOD_REASON });
+      return { flood: true };
+    }
     if (!frame || typeof frame !== "object" || tooBig(frame)) return;
     const p = typeof frame.to === "string" ? this.phones.get(frame.to) : undefined;
     switch (frame.t) {
       case "sig": if (p) p.send({ t: "sig", data: frame.data }); return;
       case "relay":
         if (!p) return;
-        if (!this._spend()) return void this._overBudget(p);
-        p.send({ t: "relay", frame: frame.frame });
+        // free, and rebuilt so nothing rides along: without it a reloaded host can't get phones back to the direct path (docs/38)
+        if (frame.frame?.ev === "relay-hello") return void p.send({ t: "relay", frame: { ev: "relay-hello" } });
+        if (this._spend()) p.send({ t: "relay", frame: frame.frame });
+        else this._overBudget(p);
+        this._tellSpent();
         return;
       case "kick":
         if (!p) return;
@@ -163,17 +224,21 @@ export class RoomCore {
     for (const p of this.phones.values()) { if (p.path === "direct") this.direct++; else if (p.path === "relayed") this.relayed++; }
   }
 
-  /** @param {string} id @param {any} frame */
+  /** @param {string} id @param {any} frame @returns {{ flood: true } | undefined} cut this phone off */
   fromPhone(id, frame) {
     const p = this.phones.get(id);
-    if (!p || !frame || typeof frame !== "object" || tooBig(frame)) return;
-    if (frame.t !== "sig" && frame.t !== "relay") return;
+    if (!p) return;
+    // unreadable, too big or of an unknown kind: billed all the same, so it counts against the phone
+    if (!frame || typeof frame !== "object" || tooBig(frame) || (frame.t !== "sig" && frame.t !== "relay")) return this._strike(p);
     // Over-rate frames are dropped before they cost budget, a host message or a reply (docs/28 §Safety).
-    if (!take(frame.t === "sig" ? p.sig : p.relay, frame.t === "sig" ? SIG_BUCKET : RELAY_BUCKET, this._now())) return;
-    if (!this.host) return void p.send({ t: "error", reason: "host offline" });
+    if (!take(frame.t === "sig" ? p.sig : p.relay, frame.t === "sig" ? SIG_BUCKET : RELAY_BUCKET, this._now())) return this._strike(p);
+    if (!this.host) return void this._offline(p);
     if (frame.t === "sig") return void this.host({ t: "sig", from: id, data: frame.data });
-    if (!this._spend()) return void this._overBudget(p);
-    this.host({ t: "relay", from: id, frame: frame.frame });
+    const ok = this._spend();
+    if (ok) this.host({ t: "relay", from: id, frame: frame.frame });
+    else this._overBudget(p);
+    this._tellSpent();
+    if (!ok) return this._strike(p);
   }
 
   /** True once no host has been connected for EXPIRE_MS. */
@@ -183,6 +248,55 @@ export class RoomCore {
   stats() {
     return { phones: this.phones.size, direct: this.direct, relayed: this.relayed, relayMsgs: this.relayMsgs };
   }
+}
+
+/**
+ * One home's saved state: its open rooms and its frames today. A room is open from `open` until `close`, or until it
+ * has not reported for STALE_MS.
+ */
+export class HomeLedger {
+  /** @param {{ rooms?: Record<string, { open: number, seen: number }>, day?: number, used?: number }} [state] @param {() => number} [now] */
+  constructor(state = {}, now = Date.now) {
+    this._now = now;
+    this.rooms = { ...state.rooms };
+    this.day = state.day ?? utcDay(now());
+    this.used = state.used ?? 0;
+  }
+
+  /** Forget what time has ended: the day's count, and rooms that stopped reporting. */
+  _expire() {
+    const t = this._now();
+    if (utcDay(t) !== this.day) { this.day = utcDay(t); this.used = 0; }
+    for (const [code, r] of Object.entries(this.rooms)) if (t - r.seen >= STALE_MS) delete this.rooms[code];
+  }
+
+  /** @param {string} [code] none for a room not made yet */
+  mayOpen(code) {
+    this._expire();
+    return (!!code && code in this.rooms) || Object.keys(this.rooms).length < MAX_OPEN_ROOMS;
+  }
+
+  /** A report that arrives after its own room's close holds a place for up to STALE_MS; rare enough to accept.
+   * @param {string} code @param {number} at */
+  open(code, at) { this.rooms[code] = { open: Math.max(at, this.rooms[code]?.open ?? at), seen: this._now() }; }
+
+  /** @param {string} code @param {number} at when its host left: older than the last `open`, it changes nothing */
+  close(code, at) { if (this.rooms[code] && at >= this.rooms[code].open) delete this.rooms[code]; }
+
+  /** Count a room's frames and note that it is still there. It never opens one: a report may arrive after the close.
+   * @param {string} code @param {number} frames @returns {{ ok: boolean }} false once the home is over its day */
+  beat(code, frames) {
+    this._expire();
+    this.used += frames;
+    if (this.rooms[code]) this.rooms[code].seen = this._now();
+    return { ok: this.used < HOME_BUDGET };
+  }
+
+  /** What to save. */
+  state() { this._expire(); return { rooms: this.rooms, day: this.day, used: this.used }; }
+
+  /** Nothing worth saving. */
+  idle() { this._expire(); return !this.used && !Object.keys(this.rooms).length; }
 }
 
 const MAX_KEYS = 2000; // memory cap per map
@@ -229,12 +343,12 @@ export class GuessBucket {
 /**
  * Rebuild a room after Durable Object eviction. hostLeftAt is persisted (docs/28 §Safety): without it a rebuilt
  * room would restart its 30 min clock every time and never expire. Records written before hostLeftAt existed
- * fall back to createdAt; a record with neither starts the clock now.
- * @param {{ secret: string, createdAt?: number, hostLeftAt?: number }} saved @param {() => number} [clock]
+ * fall back to createdAt; a record with neither starts the clock now. Without day/used the allowance starts unused.
+ * @param {{ secret: string, createdAt?: number, hostLeftAt?: number, day?: number, used?: number }} saved @param {() => number} [clock]
  */
 export function restoreCore(saved, clock = Date.now) {
   const left = saved.hostLeftAt ?? saved.createdAt ?? clock();
-  return new RoomCore({ code: "", secret: saved.secret, now: clock, hostLeftAt: left, createdAt: saved.createdAt ?? left });
+  return new RoomCore({ code: "", secret: saved.secret, now: clock, hostLeftAt: left, createdAt: saved.createdAt ?? left, day: saved.day, used: saved.used });
 }
 
 /**

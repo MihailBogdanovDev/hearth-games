@@ -15,6 +15,7 @@ function setup(kinds, opts = {}, seed = 1) {
   let nb = 0, nh = 0;
   const ps = kinds.split("").map((k) => {
     const p = k === "b" ? { id: `bot:${++nb}`, name: `Bot ${nb}`, slot: roster.length, color: "#d9a441", bot: true } : { id: `p${++nh}`, name: `P${nh}`, slot: roster.length, color: COLORS[nh % 4] };
+    if (opts.chars?.[roster.length]) Object.assign(p, { char: opts.chars[roster.length] });
     roster.push(p); game.onPlayerJoin(p); return p;
   });
   const st = () => /** @type {any} */ (game.getState());
@@ -191,4 +192,42 @@ test("the bots dodge: an AI body in a warning circle runs out of it", () => {
   Object.assign(A, { x: 560, y: 350, think: 0 });
   s.ticks(0.8);
   assert.ok(Math.hypot(A.x - 550, A.y - 350) > IMPACT_R, `bot still at ${Math.round(Math.hypot(A.x - 550, A.y - 350))} u`);
+});
+
+// docs/40 §7: your footballers wear your alley character
+const looks = (s, side) => s.st().players.filter((p) => p.side === side).map((p) => p.look);
+
+test("alone on red as silk: both red footballers are silk, through a manual and an automatic switch; a side without people is null", () => {
+  const s = setup("hb", { mode: "classic", chars: ["silk", "riot"] });
+  const check = () => { assert.deepEqual(looks(s, "red"), ["silk", "silk"]); assert.deepEqual(looks(s, "blue"), [null, null], "a lobby bot alone is not a person"); };
+  check();
+  s.toPlay();
+  const driven = () => s.st().players.find((p) => p.id === "p1").body;
+  const before = driven();
+  Object.assign(s.sim.ball, { x: 900, y: 100, owner: null }); // nobody carries it: the carrier can't switch
+  s.game.onAction(s.ps[0], "switch");
+  assert.notEqual(driven(), before, "manual switch");
+  check();
+  const held = driven(), other = s.sim.bodies.get(before);
+  for (let i = 0; i < 90 && driven() === held; i++) { // the loose ball stays at the other footballer's side: auto-switch takes him
+    Object.assign(s.sim.ball, { x: other.x, y: other.y + 60, vx: 0, vy: 0, z: 0, vz: 0, owner: null });
+    s.game.tick(1 / 30); check();
+  }
+  assert.notEqual(driven(), held, "automatic switch");
+});
+
+test("two people on a side each wear their own; when one leaves both wear the other's", () => {
+  const s = setup("hhhh", { chars: ["silk", "riot", "dart", "ringo"] });
+  s.toPlay();
+  const of = (id) => s.st().players.find((p) => p.id === id).look;
+  assert.deepEqual(["p1", "p2", "p3", "p4"].map(of), ["silk", "riot", "dart", "ringo"]);
+  s.game.onPlayerLeave(s.ps[2]);
+  assert.deepEqual(looks(s, "red"), ["silk", "silk"]);
+  assert.deepEqual(looks(s, "blue").sort(), ["ringo", "riot"]);
+});
+
+test("a phone beside a lobby bot is still alone on the side; no character chosen is null", () => {
+  const s = setup("hbbh", { chars: ["christy", "riot", "dart"] });
+  assert.deepEqual(looks(s, "red"), ["christy", "christy"]);
+  assert.deepEqual(looks(s, "blue"), [null, null], "p2 has none");
 });

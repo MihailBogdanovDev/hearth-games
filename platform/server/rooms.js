@@ -7,6 +7,7 @@
 
 import { makePlayer, publicPlayer, MAX_SLOTS } from "./players.js";
 import { MSG, TICK_HZ, sanitizePanel, phoneSlice } from "../../shared/protocol.js";
+import { isCrew, freeCrew, REACTIONS, REACT_GAP_MS } from "../../shared/crew.js";
 
 /** @typedef {import('./players.js').PlayerRecord} PlayerRecord */
 /** @typedef {import('./registry.js').GameDef} GameDef */
@@ -14,6 +15,7 @@ import { MSG, TICK_HZ, sanitizePanel, phoneSlice } from "../../shared/protocol.j
 /** @typedef {import('../../shared/contract.js').GameContext} GameContext */
 /** @typedef {GameContext & { _flush: () => unknown[] }} RoomCtx */
 
+const MAX_REMOVED = 64; // phones; a room takes 16
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no ambiguous chars (0/O, 1/I)
 function makeCode(n = 4) {
   let s = "";
@@ -42,8 +44,10 @@ export class Room {
     this.hostSocketId = null;
     /** The game shelf, for the admin phone's picker (set by net.js wire()). @type {unknown[]} */
     this.shelf = [];
-    /** Internet addresses kicked from this room while sharing online (memory only). @type {Set<string>} */
+    /** Tokens of the phones the big screen blocked: out for as long as the room (memory only). @type {Set<string>} */
     this.banned = new Set();
+    /** Tokens of the phones it removed, not blocked, until they are back: one may still hold the code from before a re-code. @type {Set<string>} */
+    this.removed = new Set();
     /** @type {Map<string, PlayerRecord>} player id (client token) -> internal player record */
     this.players = new Map();
     /** @type {Map<string, ReturnType<typeof setTimeout>>} id -> pending disconnect-grace timer */
@@ -86,10 +90,18 @@ export class Room {
     if (this.ctx) this.ctx.roomCode = code;
   }
 
+  /** The big screen took this seated phone out. @param {string} token @param {boolean} blocked */
+  noteRemoved(token, blocked) {
+    this.removed.delete(token);
+    if (blocked) { this.banned.add(token); return; }
+    this.removed.add(token);
+    if (this.removed.size > MAX_REMOVED) this.removed.delete(/** @type {string} */ (this.removed.values().next().value));
+  }
+
   // ---- players ----
   roster() {
     return [...this.players.values()].map((p) => ({
-      id: p.id, name: p.name, slot: p.slot, color: p.color, connected: p.connected, bot: p.bot,
+      id: p.id, name: p.name, slot: p.slot, color: p.color, connected: p.connected, bot: p.bot, char: p.char,
     }));
   }
 
@@ -104,6 +116,7 @@ export class Room {
     const slot = /** @type {number} */ (this.freeSlots.shift());
     const p = makePlayer(`bot:${n}`, "", `Bot ${n}`, slot, true);
     this.players.set(p.token, p);
+    this._fillChar(p);
     return { player: p };
   }
 
@@ -111,8 +124,9 @@ export class Room {
   // slot/color/name + game state); a known connected token rebinds to the new socket; an unknown
   // token is a fresh player (needs a free slot). Returns { player, resumed } or { error }.
   /** @param {string} id @param {string} socketId @param {unknown} name
-   * @param {{ remote: boolean, ip: string | null }} [via] how this phone reached us (sharing online or not) */
-  join(id, socketId, name, via = { remote: false, ip: null }) {
+   * @param {{ remote: boolean, ip: string | null }} [via] how this phone reached us (sharing online or not)
+   * @param {unknown} [char] the character this phone remembers: a fallback, not a pick */
+  join(id, socketId, name, via = { remote: false, ip: null }, char) {
     const existing = this.players.get(id);
     if (existing) {
       const resumed = !existing.connected; // was in the grace window
@@ -121,6 +135,7 @@ export class Room {
       existing.socketId = socketId;
       existing.remote = via.remote; existing.ip = via.ip;
       existing.connected = true;
+      if (isCrew(char)) existing.remembered = /** @type {string} */ (char);
       this._stateSent.delete(id); // a (re)joined phone starts blank: send its slice at once
       existing.lastSeenAt = Date.now();
       return { player: existing, resumed };
@@ -129,10 +144,34 @@ export class Room {
     const slot = /** @type {number} */ (this.freeSlots.shift());
     const p = makePlayer(id, socketId, name, slot);
     p.remote = via.remote; p.ip = via.ip;
+    if (isCrew(char)) p.remembered = /** @type {string} */ (char);
     this.players.set(id, p);
     const game = this.game;
-    if (game && this.status === "playing") this._safe(() => game.onPlayerJoin(publicPlayer(p)));
+    if (game && this.status === "playing") {
+      this._fillChar(p);
+      this._safe(() => game.onPlayerJoin(publicPlayer(p)));
+    }
     return { player: p, resumed: false };
+  }
+
+  // ---- characters (docs/40) ----
+  /** @param {PlayerRecord} p @param {unknown} id @returns {boolean} true if it is theirs now */
+  setChar(p, id) {
+    if (this.status !== "lobby" || !isCrew(id)) return false;
+    p.char = /** @type {string} */ (id);
+    return true;
+  }
+
+  /** @param {PlayerRecord} p @param {unknown} id @returns {boolean} true if the screens should show it */
+  react(p, id, now = Date.now()) {
+    if (this.status !== "lobby" || !REACTIONS.includes(/** @type {string} */ (id)) || now - p.reactAt < REACT_GAP_MS) return false;
+    p.reactAt = now;
+    return true;
+  }
+
+  /** No game ever sees a player without one. @param {PlayerRecord} p */
+  _fillChar(p) {
+    p.char ||= p.remembered || freeCrew([...this.players.values()].map((o) => o.char));
   }
 
   // A socket dropped. Mark its player disconnected and start the grace timer — DON'T free the
@@ -161,13 +200,13 @@ export class Room {
     this.broadcastLobby();
   }
 
-  /** The record behind a public id (roster, kick), or undefined. @param {unknown} id */
+  /** The record behind a public id (roster, remove), or undefined. @param {unknown} id */
   byId(id) {
     for (const p of this.players.values()) if (p.id === id) return p;
     return undefined;
   }
 
-  // Host kicked a player (immediate, no grace), by public id. Returns the socketId to disconnect, or null.
+  // Host removed a player (immediate, no grace), by public id. Returns the socketId to disconnect, or null.
   /** @param {unknown} id @returns {string | null} */
   removePlayer(id) {
     const p = this.byId(id);
@@ -245,11 +284,14 @@ export class Room {
   startGame(def) {
     if (this.status === "playing") this.endGame({ aborted: true });
     this.def = def;
+    // those a phone remembers first, so nobody's fallback takes theirs
+    for (const p of [...this.players.values()].sort((a, b) => Number(!!b.remembered) - Number(!!a.remembered))) this._fillChar(p);
     this.ctx = this._makeCtx();
     const game = this.game = def.createGame(this.ctx);
     this.status = "playing";
     for (const p of this.players.values()) if (this.visible(p)) this._safe(() => game.onPlayerJoin(publicPlayer(p)));
     this._emit(MSG.GAME_START, { id: def.manifest.id, controls: def.controls });
+    this.broadcastLobby(); // who is who now: characters may just have been filled in
 
     const hz = def.manifest.tickRate || TICK_HZ;
     this._last = Date.now();

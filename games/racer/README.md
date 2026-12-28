@@ -31,7 +31,7 @@ Readout on the phone: place, lap, held item, mode (`RACE`, or the rally seat lin
 Teams of two share one kart. On the pick screen **BRAKE** cycles the game mode: Race (the default, unchanged) → Co-Driver Rally → (with exactly one human) Rally, you co-drive → Race.
 `rally.js` is the pure part (pairing, swap, turret, pace notes, the voice queue); `server.js` wires it (`mode === "rally"` branches: `fillSeatsRally`, `rallyInput`, `rallyAction`, `turrets`).
 
-- **Teams**: humans pair in join order (1+2, 3+4; at most four humans, 5+ spectate). An odd human gets a BOT partner; a lone human picks a seat on the pick screen. Bot teams (lobby bots, fillers) fill the field; the field size counts karts. One viewport per team. The kart wears the lead's character.
+- **Teams**: humans pair in join order (1+2, 3+4; at most four humans, 5+ spectate). An odd human gets a BOT partner; a lone human picks a seat on the pick screen. Bot teams (lobby bots, fillers) fill the field; the field size counts karts. One viewport per team. The kart wears the character of the lead, who starts as the driver.
 - **Driver**: stick steers, DRIFT drifts, BRAKE brakes (auto-gas). Cannot use items. **Co-driver**: the stick aims a turret (angle clamped to ±120° off the nose, slews at 7 rad/s), DRIFT fires (2 shots/s, 40 m hitscan with a forgiving radius; a hit = 0.5 s wobble + ×0.7 speed for 0.6 s, 1 s immunity after a hit; never its own kart), ITEM uses the team's item, BRAKE does nothing. **CAM** (not the bumper camera in this mode): both teammates within 1 s swap seats; with a bot teammate one press swaps.
 - **Pace notes** (`paceNotes(track)`): direction + severity 1 (hairpin) to 6 (flat-out kink) from the centreline curvature, plus `JUMP`, `CREST`, `DON'T CUT` (a tight bend beside a dirt apron) and `NARROW`. The co-driver's phone shows the next two with distance (`CO left 3 · 80 → right 5 · 190`, readout field `mode`: the only private channel; the full controls line `CO-DRIVER · stick aims · DRIFT=fire · ITEM=item · CAM=swap` shows before GO and for 8 s); the driver's phone shows none (`DRIVER · listen to your co-driver`).
 - **Dusk**: every team viewport is dark with ~50 m of fog and headlight pools, no minimap. A bot co-driver calls the notes out loud with the browser's `speechSynthesis` (one call per note per lap, ≥ 1.8 s apart, only for a human driver with a bot co-driver) and as big callout text in that viewport; a human co-driver's notes are on their phone only.
@@ -41,6 +41,8 @@ Teams of two share one kart. On the pick screen **BRAKE** cycles the game mode: 
 ## Phases
 
 `pick → countdown → race → results → podium → pick …`, never ending on its own (the host returns to the lobby).
+You start the pick screen as your alley character (`Player.char`, docs/40; lobby bots too; without one, by seat, and bots at random).
+Up / down swaps for this game only.
 In pick the room chooses track, drivers, items and field size, and everyone presses DRIFT to be READY; lobby bots ready
 themselves 1.5 s after the humans. A human who leaves mid-race hands the kart to the AI.
 

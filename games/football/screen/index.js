@@ -8,12 +8,14 @@
 import { createSfx, nearGoal, audioOn } from "./sfx.js";
 import { createCommentator, createSpeaker } from "./commentary.js";
 import { loadManifest, createClipSpeaker, loadSiuu, createSiuuPlayer } from "./voice.js";
+import { createMatchMusic } from "./music.js";
 import { lerpState, createParticles, createShake, canvasSize, frameAlpha, roundRectPath, hudScale, edgeArrow } from "./fx.js";
 import { createStingers, phaseCue } from "./stingers.js";
 import { createBuffer, replayPlan, replayAt, clipAt, ANGLE_LABEL, celebration } from "./replay.js";
 import { LABEL as EV_LABEL } from "../events.js";
 import { KIT, RADAR, teamName, safeName, courtDims, crowdIntensity, popupFromEvent, createPopups, popupLook, meterOf, meterFill } from "./street.js";
 import { comicWanted } from "./look.js";
+import { crewWanted } from "./crew-pick.js";
 import { waitMs, WAIT_MS } from "./pace.js";
 
 // Team colours (street.js KIT): red is RED, blue is BLUE, both clear of the neon stadium palette.
@@ -65,6 +67,7 @@ export function mount(root, deps = {}) {
   let flash = 0, goalT = 0, pickMax = 0, cheer = 0, crowd = 0;
   const sfx = createSfx();
   const speaker = createSpeaker();
+  const music = createMatchMusic();
   /** Baked ElevenLabs clips (assets/voice/manifest.json): absent or unreadable = speechSynthesis commentary. */
   /** @type {ReturnType<typeof createClipSpeaker> | null} */ let clipSpeaker = null;
   /** @type {Record<string, { id: string, file: string, dur: number }[]> | null} */ let clipLines = null;
@@ -82,6 +85,7 @@ export function mount(root, deps = {}) {
     cancel: () => { speaker.cancel(); clipSpeaker?.stop(); },
     clips: () => clipLines,
     playClip: (id, h, end) => { if (clipSpeaker) clipSpeaker.play(id, end); else end(); },
+    onSpeaking: (s) => music.duck("line", s),
   });
   const stingers = createStingers(root); // HyperFrames clips over the canvas; banners below are the fallback
   // ?perf=1 overlay / ?fpscap=N limiter (perf.js): imported only when asked for, so a normal page loads and runs none of it
@@ -113,7 +117,7 @@ export function mount(root, deps = {}) {
     if (r3Load !== 0) return;
     r3Load = 1;
     (deps.createNeon3d ? Promise.resolve(deps.createNeon3d) : import("./neon3d.js").then((m) => m.createNeon3d))
-      .then((make) => make(root, dims, { base: new URL("../assets/crew3d/", import.meta.url).href, safeName, onLost: () => fail3d("WebGL context lost"), comic: comicWanted(globalThis.location?.search), reduced }))
+      .then((make) => make(root, dims, { base: new URL("../assets/crew3d/", import.meta.url).href, safeName, onLost: () => fail3d("WebGL context lost"), comic: comicWanted(globalThis.location?.search), crew: crewWanted(globalThis.location?.search), reduced }))
       .then((r) => { if (gone) { r.dispose(); return; } r3 = r; r3Load = 2; })
       .catch((err) => { if (!gone) fail3d(err); });
   }
@@ -163,8 +167,10 @@ export function mount(root, deps = {}) {
     if (celeb) celebrate(st, celeb);
     if ((st.phase === "play" || st.phase === "golden") && nearGoal(ballPrevX, st.ball.x, st.pitch.w) && clock - swellAt > SWELL_GAP) { swellAt = clock; sfx.play({ t: "swell" }); }
     ballPrevX = st.ball.x;
-    if (audioOn()) { sfx.setCrowd(crowd); if (!siuuPlaying) commentary.update(); }
-    else { commentary.stop(); sfx.stop(); if (siuuPlaying) { siuuClip?.stop(); siuuPlaying = false; } } // SOUND off (or not yet on)
+    const on = audioOn();
+    music.update(on, crowd);
+    if (on) { if (music.crowd) sfx.stop(); else sfx.setCrowd(crowd); if (!siuuPlaying) commentary.update(); }
+    else { commentary.stop(); sfx.stop(); if (siuuPlaying) { siuuClip?.stop(); siuuPlaying = false; music.duck("siuu", false); } } // SOUND off (or not yet on)
     goalT += dt;
 
     const sh = shake.step(Math.random, dt);
@@ -235,10 +241,15 @@ export function mount(root, deps = {}) {
     if (audioOn() && siuuClip && siuuClip.available) { // the recording: silence commentary while it plays
       commentary.stop(); speaker.cancel(); clipSpeaker?.stop();
       siuuPlaying = true;
-      siuuClip.play(() => { siuuPlaying = false; });
+      music.duck("siuu", true);
+      siuuClip.play(() => { siuuPlaying = false; music.duck("siuu", false); });
     } else if (audioOn() && speaker.available) {
       speaker.cancel();
-      setTimeout(() => speaker.speak("Siiiuuuu", 1, () => {}, { rate: 0.45, pitch: 0.6 }), 60); // some browsers drop a speak() right after cancel()
+      music.duck("siuu", true);
+      setTimeout(() => { // some browsers drop a speak() right after cancel()
+        if (!gone && audioOn()) speaker.speak("Siiiuuuu", 1, () => music.duck("siuu", false), { rate: 0.45, pitch: 0.6 });
+        else music.duck("siuu", false);
+      }, 60);
     }
   }
 
@@ -660,6 +671,6 @@ export function mount(root, deps = {}) {
       } else if (e.t === "whistle") flash = FLASH_LEN;
     },
     resize() { fit(); },
-    unmount() { gone = true; if (perf) { perf.dispose(); perf = null; } if (r3) { r3.dispose(); r3 = null; } use3d = false; cancelAnimationFrame(raf); siuuClip?.stop(); commentary.stop(); sfx.stop(); stingers.destroy(); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
+    unmount() { gone = true; if (perf) { perf.dispose(); perf = null; } if (r3) { r3.dispose(); r3 = null; } use3d = false; cancelAnimationFrame(raf); siuuClip?.stop(); commentary.stop(); sfx.stop(); music.dispose(); stingers.destroy(); if (canvas.parentNode) canvas.parentNode.removeChild(canvas); },
   };
 }

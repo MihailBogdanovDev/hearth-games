@@ -1,22 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Hearth controller icon — original art (simple flame on a dark tile). Full-bleed square so
-       it works as "maskable"; the flame stays inside the central 60% safe zone. -->
+  <!-- Back Alley Arcade icon — original art: an arcade cabinet glowing at the end of an alley. Full-bleed square so
+       it works as "maskable"; the cabinet stays inside the central 80% safe zone. -->
   <defs>
-    <radialGradient id="glow" cx="50%" cy="62%" r="55%">
-      <stop offset="0" stop-color="#3a2114"/>
-      <stop offset="1" stop-color="#15110c"/>
-    </radialGradient>
-    <linearGradient id="outer" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#e8663a"/>
-      <stop offset="1" stop-color="#c8432a"/>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B2C74"/>
+      <stop offset="1" stop-color="#5A2470"/>
     </linearGradient>
-    <linearGradient id="inner" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#ffd27a"/>
-      <stop offset="1" stop-color="#f29a45"/>
+    <radialGradient id="glow" cx="50%" cy="52%" r="46%">
+      <stop offset="0" stop-color="#FF3D8B" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#FF3D8B" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#FF3D8B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wallL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#070C22"/>
+      <stop offset="1" stop-color="#1A1C4C"/>
+    </linearGradient>
+    <linearGradient id="wallR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#070C22"/>
+      <stop offset="1" stop-color="#1A1C4C"/>
     </linearGradient>
   </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <path fill="#0B0F2B" d="M0 512V452L132 392H380L512 452V512Z"/>
   <rect width="512" height="512" fill="url(#glow)"/>
-  <path fill="url(#outer)" d="M256 112c18 52 86 92 86 172a86 86 0 0 1-172 0c0-40 18-66 38-88 4 26 16 40 30 46-6-50 2-92 18-130z"/>
-  <path fill="url(#inner)" d="M256 230c10 30 46 48 46 88a46 46 0 0 1-92 0c0-22 10-36 22-48 2 14 8 22 16 26-2-26 2-48 8-66z"/>
-  <rect x="176" y="384" width="160" height="16" rx="8" fill="#5a3a22"/>
+  <path fill="url(#wallL)" d="M0 0H92L132 84V392L0 456Z"/>
+  <path fill="url(#wallR)" d="M512 0H420L380 84V392L512 456Z"/>
+  <path fill="#FF3D8B" opacity=".45" d="M156 418H356L420 512H92Z"/>
+  <g stroke-linejoin="round">
+    <path fill="#0B0F2B" stroke="#FF5C9E" stroke-width="12" d="M174 112H338V176L326 190V268L350 300V424H162V300L186 268V190L174 176Z"/>
+    <rect x="190" y="128" width="132" height="38" rx="8" fill="#FFB43B"/>
+    <rect x="204" y="188" width="104" height="78" rx="10" fill="#46E3E8"/>
+    <path fill="#0B3340" d="M232 206v42l40-21z"/>
+    <path fill="#2A1B55" d="M190 286H322L336 306V320H176V306Z"/>
+    <path stroke="#FFF1D0" stroke-width="9" stroke-linecap="round" d="M212 304V288"/>
+    <circle cx="212" cy="280" r="13" fill="#FF3D8B"/>
+    <circle cx="264" cy="303" r="9" fill="#FFB43B"/>
+    <circle cx="294" cy="303" r="9" fill="#46E3E8"/>
+    <rect x="232" y="348" width="48" height="44" rx="6" fill="#2A1B55"/>
+    <rect x="252" y="356" width="8" height="24" rx="4" fill="#FFB43B"/>
+  </g>
 </svg>

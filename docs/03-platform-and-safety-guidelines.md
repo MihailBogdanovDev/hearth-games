@@ -37,6 +37,10 @@ The threat model is "someone else on the same WiFi," not the public internet.
   own player — never mutate another player, another game, or the room. Game modules must uphold this:
   **never trust a magnitude, index, or target coming from a controller** — clamp and validate it
   (the campfire game clamps input to `[-1,1]` and range-checks all actions; that's the pattern).
+- **Lobby messages (docs/40).** A phone may send `character { id }` (one of the six ids) and `react { id }`
+  (one of four ids, one a second). Both work in the lobby only, change only the sender, are rate-limited per
+  socket and are dropped silently otherwise. `join` may carry a remembered `char`, checked the same way. The
+  choice is kept in memory only.
 - **Room codes are access control.** Joining requires the current room code (shown only on the big
   screen). Codes are short (party UX) so treat them as *low-friction*, not *secret* — the real
   boundary is "you're on our WiFi and can see the screen."
@@ -64,7 +68,7 @@ computer" click (macOS then shows its own approval prompt); detection runs throu
   Games with edgier content must be labeled in `game.json` (`content: "family" | "teen" | "party"`)
   so the lobby can show it. No sexual, hateful, or harassing content — this is a shared-room product.
 - **Player-supplied text** (names, and any in-game text a game allows) is **untrusted**: escape it on
-  render (never `innerHTML` raw), length-cap it, and let the host **kick/rename** a disruptive player.
+  render (never `innerHTML` raw), length-cap it, and let the host **remove, block or rename** a disruptive player.
   A basic profanity screen on names is a nice-to-have, not MVP-blocking.
 - **Photosensitivity & accessibility.** Avoid strobe-like full-screen flashing; respect
   `prefers-reduced-motion`; don't make color the *only* signal (the campfire game gives each player a
@@ -98,13 +102,17 @@ it is still safe (tests: `test/online-safety.test.js`, `test/registry-link.test.
 - **What leaves the house.** Only two destinations, both fixed: our own Worker origin (registration, the
   controller page, the room's WebSocket) and a public STUN server (WebRTC address discovery). No analytics, no
   CDN, no third-party fonts or scripts; the controller is served from our origin and vendors everything.
-- **What the relay stores.** Nothing about players. Durable Object storage holds only `{ secret, createdAt }`
-  per room (plus `hostLeftAt`, so expiry survives a restart) and is deleted when the room expires (30 minutes
-  after the host leaves, or after creation if no host ever came); only a bare `{ expiredAt }` tombstone remains
-  for 24 hours, then nothing. The `/api/stats/:code`
+- **What the relay stores.** No names and no game messages. A room's record is
+  `{ secret, createdAt, hostLeftAt, day, used }` (the last two: the day's relay count), deleted when the room expires
+  (30 minutes after the host leaves, or after creation if no host ever came); only a bare `{ expiredAt }` tombstone
+  remains for 24 hours, then nothing. For the limits per home (39) it also saves, under a salted
+  hash of the host's address (never the address), that home's open room codes with their times and its frames today,
+  plus the salt; a home's entry is deleted within a day of its last room. A room's open sockets carry what rebuilds
+  the room after a sleep, until they close: each phone's internet address, and the host's (an IPv6 one cut to its
+  /64), in readable form; never the host secret. The `/api/stats/:code`
   numbers are anonymous counters (phones, direct, relayed, relay messages): no names, ids or addresses. Frames
-  are forwarded opaque and are never logged or stored. The only addresses held are in rate-limit buckets
-  (memory, evicted) and, on the host, in memory for kick bans.
+  are forwarded opaque and are never logged or stored. Other addresses held are in rate-limit buckets
+  (memory, evicted) and, on the host, in memory for the wrong-code limits.
 - **Names.** The host runs the name filter (`names.js`) on every join, whichever path it arrived on (LAN,
   WebRTC, relay). Names live in host memory only, as in LAN mode, and the host never logs a name or an address.
 - **Host secret.** Issued once to the host app at registration. It is sent only on the host's own WebSocket,
@@ -117,9 +125,18 @@ it is still safe (tests: `test/online-safety.test.js`, `test/registry-link.test.
   signalling frames are rate limited in the Durable Object. On the host, a JOIN that arrives
   over the relay or WebRTC with a wrong code is counted by the same per-address buckets as a tunnel visitor.
 - **Admin and ban.** The first human to join is the admin even online; an online admin may start, end and
-  add or remove bots but never kick a human. Only the big screen kicks, and kicking an online player bans
-  their internet address (kept in memory) on every path, so reconnecting through the relay or WebRTC with a
-  new token is refused.
+  add or remove bots but never remove or block a human. Only the big screen does, with the × at a name, which offers two
+  choices. **Remove** frees the seat and bans nothing: the phone says it was taken out and offers one button, Join again,
+  which joins with the same name, token and last character; it never comes back without that press (or a new scan).
+  **Block** keeps that phone's rejoin token (in memory, for as long as the room) out, also after a new room code; the
+  phone says it cannot come back. A phone that had already lost its connection learns either on its next try. Never the
+  internet address: everybody on one home Wi-Fi shares it, and a block would lock out the whole living room.
+  **Known limit:** the token lives in the phone's `localStorage`, which the browser keeps per web address, so a block
+  holds only at the address the phone was using. A phone blocked at the home address can come in through the online QR
+  (another address), and the plain-IP link is another one too; on the website there is one address. So can someone who
+  clears the page's storage or opens a private tab, while they have the room code. They have to be blocked again.
+  After a new room code a removed (not blocked) phone that did not hear of it gets in once without the current one: the host
+  remembers the last 64 removed tokens, in memory, for that alone.
 - **Frames and floods.** Relay and WebRTC frames over 64 KB are dropped (in the Durable Object and in the
   bridge); text in actions is capped at 200 characters for every kind of conn; per-conn rate limits apply to
   relay and WebRTC conns exactly as to LAN sockets. Phones cannot send host-only messages (WebRTC bridging,
@@ -133,6 +150,22 @@ it is still safe (tests: `test/online-safety.test.js`, `test/registry-link.test.
 - **Wi-Fi QR password.** The password the host types for the lobby Wi-Fi QR lives in host memory only; it is
   host-only data, never sent to phones, viewers or the relay, and never written to disk.
 
+### Website (docs/38)
+
+On the website the game server runs in the host's browser tab. The rules above hold, with these differences:
+
+- **What the host's browser sees.** Players' names, and their internet addresses, because phones and watchers connect
+  to it directly. Names and blocks stay in the tab's memory and are gone on reload or close.
+- **What it keeps.** The room's code and host secret, in `sessionStorage`: this tab only, gone when the tab closes,
+  never in an address and never logged. In `localStorage`, `hearth_lobby`: that the 3D lobby ran too slowly here
+  and the simple one is shown, until someone switches the 3D one back on.
+- **What phones keep.** As before, in `localStorage`: nickname, seat ID, last chosen character
+  (`hearth_char`), last room code and controller settings.
+- **What leaves.** Only requests to the site itself and to the STUN server. No accounts, cookies or analytics.
+- **What players are told.** `/privacy` (`relay/pages/privacy.html`) says this in plain words. Change it when this
+  changes.
+- **Trust.** The host's browser is trusted for its own room only. The relay checks the host secret.
+
 
 ## MVP checklist
 
@@ -144,7 +177,7 @@ it is still safe (tests: `test/online-safety.test.js`, `test/registry-link.test.
 - [ ] README warns: run on a trusted network.
 - [ ] `CREDITS.md` lists every third-party asset + license.
 - [ ] `game.json` carries a `content` label; lobby can show it.
-- [ ] Host can kick a player.
+- [ ] Host can remove or block a player.
 
 ## Sources
 - [OWASP — Input validation cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html)

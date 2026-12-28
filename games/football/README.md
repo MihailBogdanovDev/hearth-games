@@ -19,6 +19,10 @@ a stick + buttons. Specs: `docs/13-football-game-spec.md`, `docs/23-couch-cup-v3
    to **sudden death** (golden goal) — next goal wins.
 4. **Full time** result screen, then everyone returns to the lobby.
 
+**Who you see** (docs/40 §7): your footballers wear the character you chose in the lobby. Alone on your side you switch between the two,
+so both wear it; with two phones on a side each wears their own. Keepers and sides without a phone (a lobby bot counts as none) keep
+the court's own mix. State: each body's `look` (a character id or `null`).
+
 Joining mid-match puts you on the smaller team. If a team empties, the other team's latest joiner
 switches over; if only one player is left, the match ends.
 
@@ -82,9 +86,11 @@ screen ms, 6000). Gameplay constants live at the top of `physics.js`, `ball.js`,
 | `screen/index.js` | big-screen renderer: the 2D HUD canvas (scoreboard, minimap, team pick, banners, popups, replay chrome) over the 3D canvas; "3D not available" when WebGL fails |
 | `screen/neon3d.js` + `court3d.js` + `actors3d.js` + `anim3d.js` + `cam3d.js` + `dribble3d.js` | Neon 3D (docs/26, docs/27): the three.js world, the cast bodies and their animation, camera shots, the dribble model |
 | `screen/sfx.js` | sound: pure event → recipe mapping + Web Audio synth (kick, pass, tackle, post, save, crowd, whistles); silent until the host taps 🔊 |
+| `screen/music.js` | the recorded music and crowd, two looping buffers; the music ducks under the voice, the synthesized crowd bed stands in while the recording is not there |
+| `screen/voice.js` | the baked commentary clips and the SIUU recording |
 | `screen/fx.js` | pure render helpers: 30 Hz → display-rate interpolation, particles, shake, HUD scale, edge arrows |
 | `screen/street.js` | pure HUD helpers: team kits (RED / BLUE), pop-ups, meters, crowd intensity |
-| `assets/` | `crew3d/` (the six-animal cast's models and the shared clips), `fx/` (HyperFrames stinger clips, SIUU), `voice/` (baked commentary), `thumb.png` (lobby thumbnail, our own render) |
+| `assets/` | `crew3d/` (the six-animal cast's models and the shared clips), `fx/` (HyperFrames stinger clips, SIUU), `voice/` (baked commentary), `music/` (boxing ring music and audience), `thumb.png` (lobby thumbnail, our own render) |
 | `tools/` | dev-only, never loaded by the game: `build-crew3d.js` (copies the six skins), `bake-voice.js` (commentary clips), `measure-gait.js` |
 | `test/` | unit tests — run by `npm test` |
 

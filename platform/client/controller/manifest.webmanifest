@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Hearth Controller",
-  "short_name": "Hearth",
-  "description": "Your phone is the gamepad for Hearth couch co-op games on the big screen.",
+  "name": "Back Alley Arcade Controller",
+  "short_name": "Back Alley",
+  "description": "Your phone is the gamepad for Back Alley Arcade couch co-op games on the big screen.",
   "start_url": "./?app=1",
   "scope": "./",
   "display": "fullscreen",

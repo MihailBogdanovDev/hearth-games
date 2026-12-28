@@ -29,7 +29,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           # electron-builder writes dist/mac-arm64/ and dist/mac/ (x64)
-          for app in desktop/dist/mac*/Hearth.app; do
+          for app in desktop/dist/mac*/"Back Alley Arcade.app"; do
             codesign --verify --deep --strict --verbose=2 "$app"
           done
       - uses: actions/upload-artifact@v4

@@ -80,3 +80,43 @@ test("a bare createReplay() still works (no options), and an empty buffer never 
   const r = createReplay(); r.start(); assert.equal(r.active, false);
   r.push(0, { n: 0 }); r.start(); assert.equal(r.step(1 / 60).ko.stage, "freeze");
 });
+
+test("at quarter speed the bodies move on every frame, not once a state", () => {
+  const r = createReplay();
+  for (let i = 0; i <= 60; i++) r.push(i / 30, { phase: "match", fighters: [{ id: "a", x: i * 0.05, y: 0, active: true, mt: i }], projectiles: [] });
+  r.start();
+  const xs = [];
+  for (let k = 0; k < 2000; k++) { const s = r.step(1 / 60); if (!s) break; if (s.ko.stage === "replay") xs.push(s.state.fighters[0].x); }
+  const moving = xs.filter((x) => x < 60 * 0.05 - 1e-9);
+  assert.ok(moving.length > 30);
+  for (let i = 1; i < moving.length; i++) assert.ok(moving[i] > moving[i - 1], `frame ${i} stands at ${moving[i]}`);
+});
+
+const at = (x, extra = {}) => ({ phase: "match", fighters: [{ id: "a", x, y: 0, active: true, ...extra }], projectiles: [] });
+
+test("the KO freeze glides into the newest positions and stands there; poses are the newest state's", () => {
+  const r = createReplay();
+  for (let i = 0; i <= 30; i++) r.push(i / 30, at(i * 0.1, { mt: i }));
+  r.start();
+  const xs = [];
+  for (let k = 0; k < 100; k++) { const s = r.step(1 / 60); if (s.ko.stage !== "freeze") break; xs.push(s.state.fighters[0].x); assert.equal(s.pose.fighters[0].mt, 30); assert.equal(s.state.fighters[0].mt, 30); }
+  assert.ok(xs[0] < 3, `starts behind, at ${xs[0]}`);
+  assert.ok(Math.abs(xs.at(-1) - 3) < 1e-9, `ends at ${xs.at(-1)}`);
+  assert.ok(Math.abs(xs[3] - 3) < 1e-9, "there within a tick or two");
+});
+
+test("a jump over SNAP_M: the replayed body holds the old place until its pose changes too", () => {
+  const r = createReplay();
+  for (let i = 0; i <= 30; i++) r.push(i / 30, at(i < 27 ? 0 : 2, { mt: i }));
+  r.start();
+  for (let k = 0; k < 2000; k++) { const s = r.step(1 / 60); if (!s) break; if (s.ko.stage === "replay") assert.equal(s.state.fighters[0].x, s.state.fighters[0].mt < 27 ? 0 : 2); }
+});
+
+test("a wall event a few ticks after its hit is returned once, at its own moment", () => {
+  const r = createReplay();
+  for (let i = 0; i <= 60; i++) { if (i === 53) r.event({ t: "hit" }); if (i === 57) r.event({ t: "wall" }); r.push(i / 30, { n: i }); }
+  r.start();
+  const got = [];
+  for (let k = 0; k < 2000; k++) { const s = r.step(1 / 60); if (!s) break; for (const e of s.events) got.push([e.t, s.state.n]); }
+  assert.deepEqual(got, [["hit", 53], ["wall", 57]]);
+});

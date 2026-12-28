@@ -30,7 +30,7 @@ export function slim(st) {
     phase: st.phase, pitch: st.pitch, golden: !!st.golden,
     ball: { x: st.ball.x, y: st.ball.y, z: st.ball.z || 0, vx: st.ball.vx || 0, vy: st.ball.vy || 0, owner: st.ball.owner ?? null },
     players: (st.players || []).map((/** @type {any} */ p) => ({
-      id: p.id, body: p.body, name: p.name, color: p.color, side: p.side, ai: p.ai, number: p.number,
+      id: p.id, body: p.body, name: p.name, color: p.color, side: p.side, ai: p.ai, number: p.number, look: p.look,
       x: p.x, y: p.y, fx: p.fx, fy: p.fy, charge: 0, tackling: !!p.tackling, shielding: !!p.shielding, stumbling: !!p.stumbling,
     })),
     keepers: (st.keepers || []).map((/** @type {any} */ k) => ({ team: k.team, x: k.x, y: k.y, holding: !!k.holding })),

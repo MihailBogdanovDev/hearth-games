@@ -19,11 +19,12 @@ import { createItems3d } from "./items3d.js";
 import { createStage, podiumPlan, podiumShot, KART_SCALE } from "./podium3d.js";
 import { oneShotFor } from "./crew-clips.js";
 import { createRally3d } from "./rally3d.js";
+import { releaseShared } from "./release.js";
 // comic.js (the default look, docs/30 §8) is imported only when Comic is on: with ?look=plain none of it loads and nothing below changes
 
 const NEAR = 0.25, MAX_RATIO = 2, MAX_RATIO_SPLIT = 1.5, GAP = 4, SHAKE = 0.05, PINK = 0xff3d8b, MAX_PENDING = 64;
 
-/** @param {HTMLElement} root @param {{ base: string, onLost?: () => void, reduced?: () => boolean, comic?: boolean }} opts base: folder URL of assets/ (trailing slash); reduced: prefers-reduced-motion (no camera shake); comic: the Comic look (default; false for ?look=plain) */
+/** @param {HTMLElement} root @param {{ base: string, onLost?: () => void, reduced?: () => boolean, comic?: boolean, crew?: "v1" | "v2" }} opts crew: the skins (v2 unless ?crew=v1); base: folder URL of assets/ (trailing slash); reduced: prefers-reduced-motion (no camera shake); comic: the Comic look (default; false for ?look=plain) */
 export async function createRenderer3d(root, opts) {
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "position:absolute; inset:0; display:block; width:100%; height:100%;";
@@ -33,7 +34,7 @@ export async function createRenderer3d(root, opts) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !comicMod, alpha: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.autoClear = true;
   /** @type {Awaited<ReturnType<typeof loadKartAssets>>} */ let assets;
-  try { assets = await loadKartAssets(opts.base); } catch (err) { renderer.dispose(); throw err; }
+  try { assets = await loadKartAssets(opts.base, opts.crew); } catch (err) { renderer.dispose(); throw err; }
   if (root.firstChild && root.insertBefore) root.insertBefore(canvas, root.firstChild); else root.appendChild(canvas);
 
   const scene = new THREE.Scene();
@@ -66,7 +67,7 @@ export async function createRenderer3d(root, opts) {
   const stats = { fps: 0, viewports: 0, renders: 0, ratio, frames: 0, ms: 0, lowered: 0, track: "", tracks: 0, springMs: 0 };
   /** @type {any} */ (globalThis).__racer3d = stats; // diagnostics only: fps and the viewport count of the last frame
   if (comic) /** @type {any} */ (stats).comic = comic.stats; // Comic: patched / primed counts
-  canvas.addEventListener("webglcontextlost", (/** @type {any} */ e) => { e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); });
+  canvas.addEventListener("webglcontextlost", (/** @type {any} */ e) => { if (closed) return; e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); }); // closed: dispose() dropped the context itself
 
   /** Free a track's GPU memory (geometries, materials, textures, instance buffers) and forget it. */
   function drop(/** @type {Built} */ e) {
@@ -309,6 +310,7 @@ export async function createRenderer3d(root, opts) {
     event(ev) { if (ev && typeof ev === "object" && pending.length < MAX_PENDING) pending.push(ev); },
     dispose() {
       closed = true;
+      releaseShared(renderer, [scene]);
       sky.dispose(); fx.dispose(); rally.dispose(); items.dispose(); bursts?.dispose(); comic?.dispose(); if (stage) stage.dispose();
       for (const e of built.values()) if (e.obj) { scene.remove(e.obj.group); e.obj.dispose(); }
       built.clear();

@@ -1,7 +1,7 @@
 // Tag (docs/34 §5.5): tag.js pure rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFighter, STAGE_HALF } from "../fighter.js";
+import { createFighter, startPush, press, stepFighter, STAGE_HALF } from "../fighter.js";
 import { resetTeam, TAG_CD, RED_SHARE, RED_REGEN, AUTO_IN_TICKS, HOP_OUT_TICKS, createTeam, canTag, requestTag, stepTeam, onKo, formTeams, activeOf, benchOf, teamOut, teamPct } from "../tag.js";
 import { partnerTags } from "../ai.js";
 
@@ -125,4 +125,22 @@ test("bot partner tags at < 30 % when allowed", () => {
   assert.equal(partnerTags(29.9, true), true);
   assert.equal(partnerTags(30, true), false);
   assert.equal(partnerTags(10, false), false);
+});
+
+test("a new round leaves no push behind: a new fighter has none, and resetTeam clears the benched one's", () => {
+  assert.equal(createFighter({ id: "x", char: "snaps", side: "a", x: 0 }).push, null);
+  const t = mk(), bench = benchOf(t);
+  startPush(bench, 1); assert.ok(bench.push);
+  resetTeam(t);
+  assert.equal(bench.push, null);
+});
+
+test("a tag leaves no way out behind: a press buffered after sliding off a body does not turn the other one away", () => {
+  const t = mk("b"), opp = createFighter({ id: "o", char: "riot", side: "a", x: 3.5 });
+  const inn = benchOf(t);
+  inn.aside = -1; inn.landed = true; opp.aside = 1;
+  assert.ok(requestTag(t, 100, opp));
+  assert.deepEqual([inn.aside, inn.landed, opp.aside], [0, false, 0]);
+  inn.state = "idle"; inn.move = null; press(inn, "heavy", 0, 0, 101); stepFighter(inn, opp, 101);
+  assert.equal(inn.facing, -1, "toward the opponent");
 });

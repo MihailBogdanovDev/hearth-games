@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createGame, cleanStick, shoveX, HAPTIC, simMatch, START_X } from "../server.js";
-import { createFighter } from "../fighter.js";
+import { createFighter, startPush } from "../fighter.js";
+import * as Tag from "../tag.js";
 import { controls } from "../controls.js";
 
 /** @param {number} n players: p1 = riot (slot 2), p2 = ringo (slot 3: 1000 HP, so a jab is exactly 3 %) */
@@ -84,6 +85,30 @@ test("state shape matches docs/34 §8 and has no \"hp\" key anywhere (deep scan)
   assert.equal(JSON.stringify(JSON.parse(JSON.stringify(s))), JSON.stringify(s), "plain JSON");
   assert.ok(s.fighters.every((f) => f.hpPct <= 100 && f.hpPct >= 0 && f.hpPct === Math.round(f.hpPct * 10) / 10));
   assert.ok(s.players.every((p) => p.tip.length <= 24));
+});
+
+test("the phone line: GRAB for the round's first 3 s, then the own special and the upward one take turns every 3 s; stick toward names the forward one; ULT and LAST STAND come first", () => {
+  const { game, ps, st, t1, ticks, me, toFight, fighter } = setup(2, [0, 1]); // snaps, dart
+  const tip = (p = ps[0]) => me(p).tip;
+  assert.equal(fighter("p1").char, "snaps");
+  t1(); assert.equal(tip(), "Get ready!");
+  toFight(); assert.equal(tip(), "GRAB = BLOCK+PUNCH");
+  ticks(89); assert.equal(tip(), "GRAB = BLOCK+PUNCH");
+  t1(); assert.equal(tip(), "SPECIAL = TAIL WHIP");
+  ticks(89); assert.equal(tip(), "SPECIAL = TAIL WHIP");
+  t1(); assert.equal(tip(), "UP+SPEC = GATOR CHOMP");
+  ticks(90); assert.equal(tip(), "SPECIAL = TAIL WHIP");
+  game.onInput(ps[0], { dx: 1, dy: 0 }); assert.equal(tip(), "SPECIAL = DEATH ROLL");
+  game.onInput(ps[0], { dx: -1, dy: 0 }); assert.equal(tip(), "SPECIAL = TAIL WHIP", "away is not toward");
+  game.onInput(ps[1], { dx: -1, dy: 0 }); assert.equal(tip(ps[1]), "SPECIAL = FLYING KICK", "the right-hand fighter's toward is left");
+  for (const p of ps) game.onInput(p, { dx: 0, dy: 0 });
+  // a side switch: p1 jumps over p2 and toward turns round with him
+  game.onInput(ps[0], { dx: 1, dy: 0 }); for (let i = 0; i < 200 && st().stage.gap > 1.1; i++) t1();
+  game.onInput(ps[0], { dx: 1, dy: -1 }); t1(); game.onInput(ps[0], { dx: 0, dy: 0 }); ticks(40);
+  assert.equal(fighter("p1").facing, -1, "he landed on the other side");
+  game.onInput(ps[0], { dx: -1, dy: 0 }); assert.equal(tip(), "SPECIAL = DEATH ROLL");
+  game.onInput(ps[0], { dx: 1, dy: 0 }); assert.notEqual(tip(), "SPECIAL = DEATH ROLL");
+  assert.ok(st().players.every((p) => p.tip.length <= 24));
 });
 
 test("invalid ids and NaN / huge stick values are ignored or clamped", () => {
@@ -294,14 +319,14 @@ test("round 2: reset fields (+-1.5, full HP and guard, idle, combo 0); meter and
   assert.equal(ev("hit").filter((e) => e.move === "H").length, hits + 1, "the same heavy lands in round 2 (moveSeq survives the reset)");
 });
 
-test("SIG_PROJ: a special spawns a projectile and a special event, again in round 2", () => {
+test("a thrown special spawns a projectile and a special event, again in round 2", () => {
   const { st, koRound, toRoundFight, toFight, game, ps, ticks, ev } = setup(2);
   toFight();
-  game.onAction(ps[1], "special"); ticks(16); // ringo: neutral special = SIG_PROJ (12 t startup)
-  assert.deepEqual(ev("special").map((e) => [e.by, e.move]), [["p2", "SIG_PROJ"]]);
+  game.onAction(ps[1], "special"); ticks(16); // ringo: neutral special = the thrown one (12 t startup)
+  assert.deepEqual(ev("special").map((e) => [e.by, e.move]), [["p2", "S_OWN"]]);
   assert.equal(ev("projectile").length, 1);
   assert.equal(ev("projectile")[0].dir, -1);
-  assert.equal(st().projectiles.length + ev("hit").filter((e) => e.move === "SIG_PROJ").length, 1);
+  assert.equal(st().projectiles.length + ev("hit").filter((e) => e.move === "S_OWN").length, 1);
   ticks(60); // it flies off or hits
   koRound(); toRoundFight();
   assert.equal(st().projectiles.length, 0, "a new round clears them");
@@ -309,8 +334,10 @@ test("SIG_PROJ: a special spawns a projectile and a special event, again in roun
   assert.equal(ev("projectile").length, 2, "round 2 spawns again");
 });
 
+const near = (got, want, msg) => assert.ok(Math.abs(got - want) < 1e-9, `${msg ?? ""} got ${got}, want ${want}`);
+
 /** p1 (riot) has the meter after round 1; p2 (ringo) throws a heavy at p1's guard; p1 flicks toward p2 in blockstun. Returns the positions around the shove. */
-function shoveScenario(wall) {
+function shoveScenario(wall, after = 10, wait = 9) {
   const { st, fighter, koRound, toRoundFight, t1, ticks, game, ps, ev } = setup(2);
   koRound(); toRoundFight();
   assert.ok(fighter("p1").ult >= 50, "p1 carries >= 500 of meter into round 2");
@@ -323,18 +350,20 @@ function shoveScenario(wall) {
   game.onAction(ps[1], "heavy");
   for (let i = 0; i < 40 && fighter("p1").state !== "blockstun"; i++) t1();
   assert.equal(fighter("p1").state, "blockstun");
+  const x0 = fighter("p2").x, xs0 = fighter("p1").x; // the hit's own tick: the block push has not started
+  ticks(wait); // 6 frozen ticks of hit-stop, then the 3-tick block push
+  assert.equal(fighter("p1").state, "blockstun");
   const ult0 = fighter("p1").ult; // after the blocked hit's own meter gain
-  const x0 = fighter("p2").x, xs0 = fighter("p1").x;
   game.onInput(ps[0], { dx: 1, dy: 0 }); // toward p2
-  ticks(10);
-  return { x0, xs0, x1: fighter("p2").x, xs1: fighter("p1").x, ult0, ult1: fighter("p1").ult, state: fighter("p1").state, ev };
+  if (after) ticks(after); else { for (let i = 0; i < 12 && !ev("shove").length; i++) t1(); }
+  return { t1, fighter, x0, xs0, x1: fighter("p2").x, xs1: fighter("p1").x, ult0, ult1: fighter("p1").ult, state: fighter("p1").state, ev };
 }
 
 test("shove: meter -500, the attacker pushed 1.5 m, the shover's blockstun ends, shove event", () => {
   const r = shoveScenario(false);
   assert.equal(r.ev("shove").length, 1);
   assert.deepEqual([r.ev("shove")[0].by, r.ev("shove")[0].on], ["p1", "p2"]);
-  assert.equal(Math.round((r.x1 - r.x0) * 1000) / 1000, 1.5);
+  near(r.x1 - r.x0, 1.65, "0.15 block push + 1.5 shove");
   assert.equal(r.xs1, r.xs0, "the shover stays put");
   assert.equal(r.ult0 - r.ult1, 50, "the meter pays 500");
   assert.equal(r.state, "idle", "blockstun ended at once");
@@ -349,17 +378,20 @@ test("shove at the wall: the push is clamped to the stage", () => {
   assert.equal(r.ult0 - r.ult1, 50);
 });
 
-test("special event for RUSH too (stick toward + SPECIAL)", () => {
+test("special event for S_FWD too (stick toward + SPECIAL)", () => {
   const { game, ps, toFight, ticks, ev } = setup(2);
   toFight();
   game.onInput(ps[0], { dx: 1, dy: 0 }); game.onAction(ps[0], "special"); ticks(3);
-  assert.deepEqual(ev("special").map((e) => [e.by, e.move]), [["p1", "RUSH"]]);
+  assert.deepEqual(ev("special").map((e) => [e.by, e.move]), [["p1", "S_FWD"]]);
 });
+
+/** both throw the uppercut on the same tick: a trade between any two (silk's cane jab is slower than the shared one, docs/37) */
+const upTrade = (game, ps) => { for (const p of ps) game.onInput(p, { dx: 0, dy: -1 }); for (const p of ps) game.onAction(p, "heavy"); for (const p of ps) game.onInput(p, { dx: 0, dy: 0 }); };
 
 test("double KO: ko loser \"both\", no win awarded, the round is a draw", () => {
   const { st, ps, game, closeBoth, toFight, t1, ev } = setup(2, [0, 4]); // snaps and silk: both 950 HP
   toFight(); closeBoth();
-  for (let i = 0; i < 1500 && !ev("ko").length; i++) { if (i % 24 === 0) { game.onAction(ps[0], "punch"); game.onAction(ps[1], "punch"); } t1(); }
+  for (let i = 0; i < 1500 && !ev("ko").length; i++) { if (i % 90 === 0) upTrade(game, ps); t1(); }
   assert.deepEqual(ev("ko").map((e) => e.on), ["both"]);
   assert.deepEqual(st().match.wins, { a: 0, b: 0 });
   assert.equal(st().match.result, null);
@@ -375,11 +407,11 @@ test("sudden death: a trade does not end it, a clean hit does", () => {
   ticks(46 * 30); // nobody throws: a 100 %-100 % tie at time-up
   assert.equal(ev("sudden").length, 1);
   assert.equal(st().match.sudden, true);
-  game.onAction(ps[0], "punch"); game.onAction(ps[1], "punch"); ticks(20);
+  upTrade(game, ps); ticks(20);
   assert.ok(ev("trade").length >= 1, "a trade happened");
   assert.equal(st().match.phase, "fight", "...and the round goes on");
   assert.equal(st().match.sudden, true);
-  ticks(20);
+  ticks(60); closeBoth(); // the uppercut launches: both get up and close in again
   game.onAction(ps[0], "punch"); ticks(8);
   assert.equal(st().match.phase, "timeup");
   assert.deepEqual(st().match.result, { winner: "p1", by: "sudden" });
@@ -474,6 +506,105 @@ test("shove from a far projectile block: the pushed attacker never ends past MAX
   assert.ok(st().stage.gap <= 5.0 + 1e-9, `gap ${st().stage.gap}`);
 });
 
+test("a shove right after a blocked hit, on the first or the second live tick, keeps what is left of the block push", () => {
+  for (const wait of [6, 7]) {
+    const r = shoveScenario(false, 10, wait);
+    assert.equal(r.ev("shove").length, 1);
+    near(r.x1 - r.x0, 1.65, `wait ${wait}`);
+  }
+});
+
+test("a shove glides: six ticks to shoveX, no frozen tick moves anybody", () => {
+  const r = shoveScenario(false, 0);
+  near(r.x1, r.x0 + 0.15, "nothing moves on the shove's tick");
+  const xs = [];
+  for (let i = 0; i < 6; i++) { r.t1(); xs.push(Math.round((r.fighter("p2").x - r.x0) * 1000) / 1000); }
+  assert.deepEqual(xs, [0.6, 0.96, 1.23, 1.425, 1.56, 1.65]);
+});
+
+test("knockback waits for the hit-stop: x holds on every frozen tick, then glides 1.0 m", () => {
+  const { game, ps, toFight, closeIn, fighter, st, t1, ev } = setup(2);
+  toFight(); closeIn();
+  game.onAction(ps[1], "block", false);
+  game.onInput(ps[0], { dx: 1, dy: 0 }); game.onAction(ps[0], "special"); game.onInput(ps[0], { dx: 0, dy: 0 });
+  for (let i = 0; i < 40 && !ev("hit").length; i++) t1();
+  assert.equal(ev("hit")[0].move, "S_FWD");
+  const x0 = fighter("p2").x;
+  let frozen = 0, was = x0;
+  for (let i = 0; i < 20; i++) {
+    t1();
+    const fz = st().freeze;
+    if (fz && fz.n < fz.of) { frozen++; assert.equal(fighter("p2").x, was, "frozen"); }
+    was = fighter("p2").x;
+  }
+  assert.ok(frozen >= 5);
+  near(was - x0, 1.0);
+});
+
+test("a KO blow still carries the body 1.0 m", () => {
+  const { game, ps, toFight, fighter, st, t1, ticks } = setup(2);
+  toFight();
+  game.onInput(ps[0], { dx: 1, dy: 0 });
+  for (let i = 0; i < 900 && fighter("p2").hpPct > 10; i++) { if (i % 30 === 0) game.onAction(ps[0], "heavy"); t1(); }
+  ticks(30);
+  const x0 = fighter("p2").x;
+  game.onAction(ps[0], "special"); // S_FWD: the stick is still toward
+  for (let i = 0; i < 40 && st().match.phase === "fight"; i++) t1();
+  game.onInput(ps[0], { dx: 0, dy: 0 });
+  assert.equal(fighter("p2").state, "ko"); assert.equal(fighter("p2").x, x0);
+  ticks(20);
+  near(fighter("p2").x, x0 + 1.0);
+});
+
+test("a KO blow into the wall still bounces: one wall event, on the tick the body arrives, after the round has ended", () => {
+  const { game, ps, toFight, fighter, st, t1, ticks, ev } = setup(2);
+  toFight();
+  game.onInput(ps[1], { dx: 1, dy: 0 }); game.onInput(ps[0], { dx: 1, dy: 0 }); // p1 follows: MAX_GAP
+  for (let i = 0; i < 300 && fighter("p2").x < 4.0; i++) t1();
+  game.onInput(ps[1], { dx: 0, dy: 0 }); game.onInput(ps[0], { dx: 1, dy: 0 });
+  for (let i = 0; i < 900 && fighter("p2").hpPct > 10; i++) { if (i % 30 === 0) game.onAction(ps[0], "heavy"); t1(); }
+  ticks(30);
+  assert.ok(fighter("p2").x > 3.9 && fighter("p2").x < 4.4, `${fighter("p2").x}`);
+  assert.equal(ev("wall").length, 0);
+  game.onAction(ps[0], "special"); // S_FWD
+  for (let i = 0; i < 40 && st().match.phase === "fight"; i++) t1();
+  game.onInput(ps[0], { dx: 0, dy: 0 });
+  assert.equal(fighter("p2").state, "ko"); assert.equal(ev("wall").length, 0, "not on the blow's tick");
+  for (let i = 0; i < 20 && !ev("wall").length; i++) t1();
+  assert.equal(fighter("p2").x, 4.5);
+  assert.deepEqual(ev("wall").map((e) => [e.by, e.on, e.move]), [["p1", "p2", "S_FWD"]]);
+  ticks(30);
+  assert.equal(ev("wall").length, 1);
+});
+
+test("a round reset leaves no glide behind: after a KO blow, round 2 stands still on the marks", () => {
+  const { game, ps, toFight, toRoundFight, fighter, st, t1, ticks } = setup(2);
+  toFight();
+  game.onInput(ps[0], { dx: 1, dy: 0 });
+  for (let i = 0; i < 900 && fighter("p2").hpPct > 10; i++) { if (i % 30 === 0) game.onAction(ps[0], "heavy"); t1(); }
+  ticks(30);
+  game.onAction(ps[0], "special");
+  for (let i = 0; i < 40 && st().match.phase === "fight"; i++) t1();
+  game.onInput(ps[0], { dx: 0, dy: 0 });
+  for (let i = 0; i < 400 && st().match.round < 2; i++) t1();
+  assert.equal(st().match.round, 2);
+  for (let i = 0; i < 10; i++) { assert.deepEqual([fighter("p1").x, fighter("p2").x], [-START_X, START_X], `tick ${i}`); t1(); }
+  toRoundFight();
+  assert.deepEqual([fighter("p1").x, fighter("p2").x], [-START_X, START_X]);
+});
+
+test("tag.js clears a glide on the fighter it parks and on the one it brings in", () => {
+  const mk = (id, side, x) => createFighter({ id, char: "ringo", side, x });
+  const t = Tag.createTeam([mk("a1", "a", -1), mk("a2", "a", -1)]), [one, two] = t.members;
+  startPush(one, -1); startPush(two, -1);
+  assert.ok(Tag.requestTag(t, 0));
+  assert.equal(one.push, null); assert.equal(two.push, null);
+  startPush(two, -1); Tag.onKo(t, 1);
+  t.leaving = null;
+  for (let i = 0; i < Tag.AUTO_IN_TICKS; i++) Tag.stepTeam(t, 1 / 30);
+  assert.equal(two.push, null); assert.equal(one.push, null);
+});
+
 test("state.freeze: hit-stop, the ult flash and the 75 t cinematic are visible to the screen (n counts down to 0 on the last frozen tick, then null)", () => {
   const { game, ps, st, t1, ticks, toLastStand, toFight, closeIn, ev } = setup(2);
   toFight(); closeIn();
@@ -492,9 +623,9 @@ test("state.freeze: hit-stop, the ult flash and the 75 t cinematic are visible t
   assert.ok(flash && flash.kind === "flash" && flash.of === 4, JSON.stringify(flash));
   for (let i = 0; i < 20 && !ev("ultHit").length; i++) t1();
   const cine = st().freeze;
-  assert.deepEqual(cine, { n: 75, of: 75, kind: "cine" });
-  ticks(74); assert.deepEqual(st().freeze, { n: 1, of: 75, kind: "cine" });
-  t1(); assert.deepEqual(st().freeze, { n: 0, of: 75, kind: "cine" }, "the last frozen tick");
+  assert.deepEqual(cine, { n: 75, of: 75, kind: "cine", on: "p1" });
+  ticks(74); assert.deepEqual(st().freeze, { n: 1, of: 75, kind: "cine", on: "p1" });
+  t1(); assert.deepEqual(st().freeze, { n: 0, of: 75, kind: "cine", on: "p1" }, "the last frozen tick");
   t1(); assert.equal(st().freeze, null, "the sim resumes");
 });
 

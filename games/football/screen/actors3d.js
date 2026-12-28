@@ -44,6 +44,11 @@ export function charFor(body) {
 }
 
 const GLOVE = 0xb8ff3c;
+/** The v2 skins (docs/36) have hands about 1.24x as big: on a keeper the finger roots shrink and the neon glove
+ * grows and slides from the wrist over the hand to the cuff. anims.glb has (all 1) finger scale tracks, so the shrink goes on after every mixer step.
+ * The shipped skins keep their glove; outfield players keep their fingers. */
+export const V2_HAND = { finger: 0.4, glove: 1.6, y: 0.08 };
+const FINGER_ROOT = /^DEF-(f_(index|middle|ring|pinky)|thumb)\.?01\.?[LR]$/;
 /** Team kits (same hexes as street.js KIT): shirt, the darker keeper shell, and a trim per. Neon-lime gloves (GLOVE) sit far from both. */
 export const KITS = {
   red: { shirt: 0x881a06, shell: 0x440c06, trim: 0x561006, shellTrim: 0xb83a24 },
@@ -103,7 +108,7 @@ function plateTex(text, color) {
 export function disposePlates() { for (const t of plates.values()) t.dispose(); plates.clear(); }
 
 class Actor {
-  /** @param {string} id @param {{ skins: Record<string, any>, clips: Record<string, any> }} assets @param {any} scene @param {any} blob
+  /** @param {string} id @param {{ skins: Record<string, any>, clips: Record<string, any>, v2?: Set<string> }} assets @param {any} scene @param {any} blob
    * @param {{ char: string, kit: "red" | "blue", keeper: boolean, team: string }} o */
   constructor(id, assets, scene, blob, o) {
     this.id = id; this.char = o.char; this.keeper = o.keeper; this.team = o.team; this.scene = scene;
@@ -134,10 +139,14 @@ class Actor {
     this.rim.rotation.x = -Math.PI / 2; this.rim.position.y = 0.016; this.rim.visible = false; scene.add(this.rim);
     /** What it is playing right now, for `__couch3d` (docs/27 §7.2). @type {{ clip: string, shot: string | null, mps: number, carrying: boolean }} */
     this.diag = { clip: "", shot: null, mps: 0, carrying: false };
+    /** v2 keeper only: the finger roots held small @type {any[]} */ this.fingers = [];
     if (o.keeper) { // neon gloves on both hands
+      const hand = assets.v2?.has(o.char) ? V2_HAND : null;
       root.traverse((/** @type {any} */ b) => {
+        if (hand && FINGER_ROOT.test(b.name || "")) this.fingers.push(b);
         if (!/^DEF-hand/.test(b.name || "")) return;
         const glove = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), new THREE.MeshBasicMaterial({ color: GLOVE, toneMapped: false }));
+        if (hand) { glove.scale.setScalar(hand.glove); glove.position.y = hand.y; }
         b.add(glove); this.mats.push(glove.material);
       });
     }
@@ -188,6 +197,7 @@ class Actor {
     else if (this.cur && pose.loop && this.machine.shot == null) this.cur.timeScale = pose.speed;
     this.unbrace();
     this.mixer.update(animDt);
+    for (const b of this.fingers) b.scale.setScalar(V2_HAND.finger);
     this.brace(!!o.shielding && !this.keeper, animDt);
     const toBall = { dx: ball.x - b.x, dy: ball.y - b.y };
     const dir = this.keeper ? { dx: (b.fx || 0) * 400, dy: toBall.dy } : heading(this.motion, b, toBall); // keepers face the pitch, never their side-step
@@ -363,7 +373,7 @@ class Actor {
 }
 
 /** The cast on the court: creates, updates and removes actors to match each state.
- * @param {{ scene: any, assets: { skins: Record<string, any>, clips: Record<string, any> }, blob: any }} o */
+ * @param {{ scene: any, assets: { skins: Record<string, any>, clips: Record<string, any>, v2?: Set<string> }, blob: any }} o */
 export function createActors({ scene, assets, blob }) {
   /** @type {Map<string, Actor>} */ const actors = new Map();
   return {
@@ -373,16 +383,21 @@ export function createActors({ scene, assets, blob }) {
     sync(st, ctx) {
       const k = sceneScale(ctx.dims).k, seen = new Set();
       const base = { dims: ctx.dims, k, dt: ctx.dt, animDt: ctx.animDt, clock: ctx.clock, snap: ctx.snap, ball: st.ball, cam: ctx.cam };
-      /** @param {string} id @param {string} team @param {boolean} keeper */
-      const get = (id, team, keeper) => {
-        let a = actors.get(id);
-        if (!a) { a = new Actor(id, assets, scene, blob, { char: charFor(id), kit: team === "red" ? "red" : "blue", keeper, team }); actors.set(id, a); }
+      /** `look`: the alley character it wears (server.js), else its own. A changed one is a new Actor that carries on where the old one was.
+       * @param {string} id @param {string} team @param {boolean} keeper @param {any} [look] */
+      const get = (id, team, keeper, look) => {
+        const char = CHARS.includes(look) ? look : charFor(id), old = actors.get(id);
+        let a = old;
+        if (!a || a.char !== char) {
+          a = new Actor(id, assets, scene, blob, { char, kit: team === "red" ? "red" : "blue", keeper, team }); actors.set(id, a);
+          if (old) { for (const key of /** @type {const} */ (["machine", "motion", "yaw", "prevYaw", "turnFrom"])) /** @type {any} */ (a)[key] = old[key]; old.dispose(); }
+        }
         seen.add(id);
         return a;
       };
       for (const p of st.players || []) {
         const id = p.body || p.id;
-        get(id, p.side, false).update(p, { ...base, mood: moodFor(st, p), trick: !!p.trick, carrying: st.ball.owner === p.id || st.ball.owner === id, shielding: !!p.shielding, color: p.ai ? null : p.color, label: p.ai ? "" : ctx.safeName(p.name, 12) });
+        get(id, p.side, false, p.look).update(p, { ...base, mood: moodFor(st, p), trick: !!p.trick, carrying: st.ball.owner === p.id || st.ball.owner === id, shielding: !!p.shielding, color: p.ai ? null : p.color, label: p.ai ? "" : ctx.safeName(p.name, 12) });
       }
       for (const kp of st.keepers || []) {
         const id = `keeper:${kp.team}`;

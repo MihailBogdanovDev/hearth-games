@@ -1,10 +1,10 @@
-# Contributing to Hearth
+# Contributing to Back Alley Arcade
 
 **I'm not accepting pull requests for now.** Fork it and do whatever you want with your copy: change the
 games, add your own, break things. Bugs and ideas are very welcome as
 [issues](https://github.com/MihailBogdanovDev/hearth-games/issues).
 
-The rest of this file is how the project is set up, so your fork is easy to work on. Hearth is built
+The rest of this file is how the project is set up, so your fork is easy to work on. Back Alley Arcade is built
 mostly with AI coding agents (Claude Code), and these rules keep the games from stepping on each other.
 
 ## Setup

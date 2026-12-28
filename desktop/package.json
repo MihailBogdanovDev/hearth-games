@@ -2,7 +2,7 @@
   "name": "hearth-desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Hearth desktop shell (Electron) - runs the platform server in-process and shows the big screen fullscreen.",
+  "description": "Back Alley Arcade desktop shell (Electron) - runs the platform server in-process and shows the big screen fullscreen.",
   "type": "module",
   "main": "main.js",
   "scripts": {

@@ -11,7 +11,7 @@ const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? /** @type {any} */ (t)[k]
 /** @type {any} */ (globalThis).document = { createElement: () => ({ style: {}, width: 0, height: 0, getContext: () => ctx2d, addEventListener() {}, parentNode: null }) };
 
 const { THREE } = await import("../screen/three.js");
-const { createActors, tintKit, KITS, CHARS, charFor } = await import("../screen/actors3d.js");
+const { createActors, V2_HAND, tintKit, KITS, CHARS, charFor } = await import("../screen/actors3d.js");
 const { crewKitOf } = await import("../screen/crew-glsl.js");
 const { createComic } = await import("../screen/comic.js");
 
@@ -197,4 +197,88 @@ test("Dart has no SPR_ bones: its actor gets springs === null (the permanent no-
   assert.ok(a && a.char === "dart", "a dart actor");
   assert.equal(a.springs, null);
   c.sync({ ...state(), players: [], keepers: [] }, ctx());
+});
+
+test("v2 keeper hands: shrunk finger roots under a bigger neon glove toward the cuff; outfield players and v1 keepers are untouched (docs/36)", () => {
+  /** @param {Set<string>} [v2] */
+  const look = (v2) => {
+    const c = createActors({ scene: new THREE.Scene(), assets: { skins: Object.fromEntries(CHARS.map((id) => [id, riot])), clips: {}, v2 }, blob: new THREE.Texture() });
+    c.sync(state(), ctx());
+    const read = (/** @type {string} */ id) => {
+      const roots = /** @type {number[]} */ ([]), gloves = /** @type {number[][]} */ ([]);
+      /** @type {any} */ (c.actors.get(id)).root.traverse((/** @type {any} */ n) => {
+        if (/^DEF-(f_(index|middle|ring|pinky)|thumb)01[LR]$/.test(n.name)) roots.push(n.scale.x);
+        if (n.isMesh && n.geometry.type === "SphereGeometry") gloves.push([n.scale.x, n.position.y]);
+      });
+      return { roots, gloves };
+    };
+    return { keeper: read("keeper:red"), outfield: read("a") };
+  };
+  const plain = look(), v2 = look(new Set(["riot"]));
+  assert.equal(v2.keeper.roots.length, 10);
+  assert.ok(v2.keeper.roots.every((s) => s === V2_HAND.finger));
+  assert.deepEqual(v2.keeper.gloves, Array(2).fill([V2_HAND.glove, V2_HAND.y]));
+  assert.deepEqual(plain.keeper.gloves, Array(2).fill([1, 0]));
+  for (const hands of [plain.keeper, plain.outfield, v2.outfield]) assert.ok(hands.roots.every((s) => Math.abs(s - 1) < 1e-5), String(hands.roots));
+  assert.equal(v2.outfield.gloves.length, 0);
+});
+
+test("v2 keeper fingers stay small while a clip with finger scale tracks plays (anims.glb has them)", () => {
+  const track = new THREE.VectorKeyframeTrack("DEF-f_index01L.scale", [0, 1], [1, 1, 1, 1, 1, 1]);
+  const names = ["MX_Idle", "MX_Keeper_Idle"], clips = Object.fromEntries(names.map((n) => [n, new THREE.AnimationClip(n, 1, [track])]));
+  const c = createActors({ scene: new THREE.Scene(), assets: { skins: Object.fromEntries(CHARS.map((id) => [id, riot])), clips, v2: new Set(["riot"]) }, blob: new THREE.Texture() });
+  for (let i = 0; i < 30; i++) c.sync(state(), ctx());
+  const k = /** @type {any} */ (c.actors.get("keeper:red"));
+  assert.ok(names.includes(k.diag.clip), `keeper plays ${k.diag.clip}`);
+  assert.equal(k.root.getObjectByName("DEF-f_index01L").scale.x, V2_HAND.finger);
+});
+
+// docs/40 §7: `look` (server.js) picks the skin; the actor stays the body's
+const looked = (/** @type {unknown} */ look, id = "a") => { const s = state(id); Object.assign(s.players[0], { look }); return s; };
+
+test("look picks the skin; null or unknown keep the body's own; the keeper keeps its own", () => {
+  for (const [look, want] of /** @type {const} */ ([["silk", "silk"], [null, charFor("a")], [undefined, charFor("a")], ["nobody", charFor("a")], ["toString", charFor("a")]])) {
+    const c = cast();
+    c.sync(looked(look), ctx());
+    assert.equal(c.actors.get("a")?.char, want, String(look));
+    assert.equal(c.actors.get("keeper:red")?.char, "riot");
+    c.dispose();
+  }
+});
+
+test("a changed look replaces the body once and frees the old one; a switch (the state id moves, the body stays) does not", () => {
+  const scene = new THREE.Scene(), c = createActors({ scene, assets: { skins: Object.fromEntries(CHARS.map((k) => [k, riot])), clips: {} }, blob: new THREE.Texture() });
+  c.sync(looked("silk"), ctx());
+  const first = /** @type {any} */ (c.actors.get("a")), children = scene.children.length;
+  const steered = looked("silk"); Object.assign(steered.players[0], { id: "p1", ai: false });
+  c.sync(steered, ctx());
+  const free = looked("silk"); Object.assign(free.players[0], { ai: true });
+  c.sync(free, ctx());
+  assert.equal(c.actors.get("a"), first, "no rebuild on a switch");
+  let skinned = 0, freed = 0;
+  first.root.traverse((/** @type {any} */ n) => { if (!n.isSkinnedMesh) return; skinned++; n.skeleton.computeBoneTexture(); n.skeleton.boneTexture.addEventListener("dispose", () => freed++); });
+  c.sync(looked("dart"), ctx());
+  const second = c.actors.get("a");
+  assert.notEqual(second, first); assert.equal(second?.char, "dart");
+  assert.ok(skinned >= 1 && freed === skinned, "the old skeletons are freed");
+  assert.equal(first.holder.parent, null);
+  assert.equal(scene.children.length, children, "nothing left behind");
+  c.sync(looked("dart"), ctx());
+  assert.equal(c.actors.get("a"), second, "once");
+  c.dispose();
+});
+
+test("a body replaced while celebrating or lying after a meteor keeps doing it", () => {
+  const names = ["MX_Idle", "MX_Victory", "MX_Keeper_Idle"];
+  const clips = Object.fromEntries(names.map((n) => [n, new THREE.AnimationClip(n, 1, [])]));
+  const c = createActors({ scene: new THREE.Scene(), assets: { skins: Object.fromEntries(CHARS.map((k) => [k, riot])), clips }, blob: new THREE.Texture() });
+  const goal = (/** @type {string} */ look) => ({ ...looked(look), phase: "celebrate", lastGoal: { team: "red", scorer: "a" }, celebrate: { by: "a", team: "red", siuu: false } });
+  c.sync(goal("silk"), ctx()); c.sync(goal("dart"), ctx());
+  assert.equal(c.actors.get("a")?.curClip, "MX_Victory");
+  c.cue([{ body: "a", kind: "blast" }]); c.sync(looked("dart"), ctx());
+  const lying = /** @type {any} */ (c.actors.get("a")).machine.shot;
+  assert.equal(lying?.kind, "blast");
+  c.sync(looked("ringo"), ctx());
+  assert.equal(/** @type {any} */ (c.actors.get("a")).machine.shot, lying, "still down");
+  c.dispose();
 });

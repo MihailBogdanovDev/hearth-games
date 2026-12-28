@@ -10,6 +10,7 @@ import { THREE } from "./three.js";
 import { toThree } from "./cam3d.js";
 import { holdFor } from "./crew-clips.js";
 import { buildCrewClips, createCrew } from "./crew3d.js";
+import { loadSkin } from "./crew-pick.js";
 import { crewMaterial, isCrewMaterial } from "./crew-glsl.js";
 import { createSprings } from "./spring.js";
 
@@ -35,13 +36,13 @@ export function setTails(root) {
   root.traverse?.((/** @type {any} */ n) => { if (n.name === "tail") n.visible = false; else if (n.name === "tail_kart") n.visible = true; });
 }
 
-/** Load the kart and the six crew skins. @param {string} base folder URL of assets/ (trailing slash) */
-export async function loadKartAssets(base) {
+/** Load the kart and the six crew skins. @param {string} base folder URL of assets/ (trailing slash) @param {"v1" | "v2"} [crew] the skins (crew-pick.js) */
+export async function loadKartAssets(base, crew = "v1") {
   const loader = new THREE.GLTFLoader();
   const get = (/** @type {string} */ f) => loader.loadAsync(new URL(f, base).href);
   const [kart, anims, celebrate, ...skins] = await Promise.all([get("karts/kart_street.glb"), get("crew3d/anims.glb").catch(() => ({ animations: [] })), // no clips: the drivers just stay seated
     get("crew3d/celebrate.glb").catch((/** @type {any} */ err) => { console.warn("racer: celebrate.glb failed to load, drivers cheer with MX_Cheer.", err instanceof Error ? err.message : err); return { animations: [] }; }), // optional (docs/32 §8)
-    ...DRIVERS.map((d) => get(`crew3d/${d}_skin.glb`))]);
+    ...DRIVERS.map((d) => loadSkin(get, d, crew))]);
   const list = (/** @type {any} */ g) => (Array.isArray(g?.animations) ? g.animations : []);
   return { kart, skins: Object.fromEntries(DRIVERS.map((d, i) => [d, skins[i]])), anims: [...list(anims), ...list(celebrate)] };
 }
@@ -277,6 +278,7 @@ export function createKarts(assets, o) {
       o.scene.remove(root);
       for (const a of actors.values()) releaseActor(a);
       actors.clear(); palette.dispose(); underGeo.dispose(); blobGeo.dispose(); blobMat.map?.dispose?.(); blobMat.dispose();
+      glowTex?.dispose?.(); // shared by every race: disposed, it lets go of this renderer (release.js)
     },
   };
 }
@@ -297,7 +299,7 @@ function blobTexture() {
   } catch { return null; }
 }
 
-/** Soft radial falloff for the underglow (canvas; null in tests). */
+/** Soft radial falloff for the underglow, made once for the page (canvas; null in tests). */
 /** @type {any} */ let glowTex;
 function glowTexture() {
   if (glowTex !== undefined) return glowTex;

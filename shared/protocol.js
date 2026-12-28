@@ -6,11 +6,11 @@
 /**
  * @typedef {{ dx: number, dy: number, ax?: number, ay?: number }} InputMsg
  * @typedef {{ id: string, data?: unknown }} ActionMsg
- * @typedef {{ code: string, name: string, token?: string }} JoinMsg
+ * @typedef {{ code: string, name: string, token?: string, char?: string }} JoinMsg
  * @typedef {{ id: string, slot: number, color: string }} JoinedMsg
  * @typedef {{ reason: string }} JoinErrMsg
  * @typedef {{ id: string, name: string, minPlayers: number, maxPlayers: number, bots: boolean, content: string, thumbnail: string | null }} GameCard
- * @typedef {{ id: string, name: string, slot: number, color: string, connected: boolean, bot: boolean }} RosterEntry
+ * @typedef {{ id: string, name: string, slot: number, color: string, connected: boolean, bot: boolean, char: string | null }} RosterEntry
  * @typedef {{ code: string, url: string, qr: string, games: GameCard[], players: RosterEntry[], status: string }} RoomMsg
  * @typedef {{ players: RosterEntry[], status: string }} LobbyMsg
  * @typedef {"south" | "east" | "west" | "north" | "l1" | "r1"} ControlSlot
@@ -31,7 +31,8 @@ export const MSG = {
   PICK_GAME: "pick-game", // host -> server: { id } (preview/select)
   START: "start", // host -> server: { id } launch it
   END: "end", // host -> server: abort the active game back to the lobby
-  KICK: "kick", // host -> server: { playerId }
+  KICK: "kick", // host -> server: { playerId, block? } block: this phone stays out for as long as the room lives
+  REMOVED: "removed", // server -> controller: { blocked, code? } the big screen took you out, code: what to join again with; the connection closes right after
   ADD_BOT: "add-bot", // host -> server: {} — a lobby bot joins (docs/16)
   WIFI: "wifi", // host -> server: { ssid?, password?, security?, enabled?, fetch? } — the lobby Wi-Fi QR (docs/03 Wi-Fi QR); never the admin phone or a viewer
   ONLINE: "online", // host -> server: { on: boolean } — Play online (tunnel) on/off (docs/22 §1)
@@ -46,13 +47,17 @@ export const MSG = {
   RTC_CLOSE: "rtc-close", // server -> host screen: { cid } the server closed that phone's direct conn (kick, new host screen, link stopped): close the peer
 
   // controller (phone) <-> server
-  JOIN: "join", // controller -> server: { code, name }
+  JOIN: "join", // controller -> server: { code, name, token?, char? } — char: the one this phone remembers (docs/40)
   JOINED: "joined", // server -> controller: { id, slot, color }
   JOIN_ERR: "join-err", // server -> controller: { reason }
   CONTROLS: "controls", // server -> controller: { scheme } (active game's control layout)
   INPUT: "input", // controller -> server: { dx, dy, ax?, ay? } (clamped server-side)
   ACTION: "action", // controller -> server: { id, data? }
   PANEL: "panel", // server -> ONE controller: a Panel, or null to clear it (docs/22 §3). Never broadcast.
+  CHARACTER: "character", // controller -> server: { id } pick who you are (shared/crew.js), lobby only (docs/40)
+  CHARACTER_NO: "character-no", // server -> controller: that pick came too fast and was not taken
+  REACT: "react", // controller -> server: { id } a lobby reaction, one a second
+  REACTED: "reacted", // server -> big screens and watchers only: { playerId, id }
 
   // broadcast to everyone in the room
   LOBBY: "lobby", // server -> all: { players, status }
@@ -230,4 +235,26 @@ export function makeInputDiet({ hz = 20, keepAliveHz = 4, passthrough = false } 
       return null;
     },
   };
+}
+
+/**
+ * How long to send no relay frames after the room service said the allowance is used up (docs/39 §3): the relay's
+ * `left` seconds on our own monotonic clock. An old relay sends none: until the UTC day changes here.
+ * @param {unknown} left @param {() => number} now monotonic ms
+ * @returns {{ ms: number | null, on: () => boolean }} ms: how long it was at the start, null when not known
+ */
+export function quietFor(left, now) {
+  if (!Number.isInteger(left)) {
+    const day = () => Math.floor(Date.now() / 86_400_000), said = day();
+    return { ms: null, on: () => day() === said };
+  }
+  const ms = Math.min(86_400, Math.max(0, /** @type {number} */ (left))) * 1000, end = now() + ms;
+  return { ms, on: () => now() < end };
+}
+
+/** What a person reads when the room service has used up the day's free allowance (docs/39 §4).
+ * @param {unknown} resetAt ms, when it starts again (the next 00:00 UTC) */
+export function allowanceMessage(resetAt) {
+  const at = Number(resetAt) || Math.ceil(Date.now() / 86_400_000) * 86_400_000;
+  return `Today's free online time is used up. It starts again at ${new Date(at).toTimeString().slice(0, 5)}.`; // local time
 }

@@ -16,8 +16,10 @@ export const MAX_SLOTS = COLORS.length;
  * `bot` marks a lobby bot (docs/16): no socket (`socketId` is ""), always connected.
  * `token` is the phone's secret rejoin token (the key the room stores the player under); it is never
  * broadcast. `id` is the public identity everyone sees (roster, lobby admin, game state, kick).
+ * `char`: who they are (shared/crew.js), null while choosing; `remembered`: what the phone says it was last time;
+ * `reactAt`: their last lobby reaction.
  * `remote`: joined through a tunnel (sharing online); `ip`: that connection's internet address (memory only).
- * @typedef {{ id: string, token: string, socketId: string, name: string, slot: number, color: string, connected: boolean, lastSeenAt: number, bot: boolean, remote: boolean, ip: string | null }} PlayerRecord
+ * @typedef {{ id: string, token: string, socketId: string, name: string, slot: number, color: string, connected: boolean, lastSeenAt: number, bot: boolean, remote: boolean, ip: string | null, char: string | null, remembered: string | null, reactAt: number }} PlayerRecord
  */
 
 // `token` is the client's secret (it survives reconnects, so a blip resumes the same player); `id` is a
@@ -39,6 +41,9 @@ export function makePlayer(token, socketId, name, slot, bot = false) {
     bot,
     remote: false,
     ip: null,
+    char: null,
+    remembered: null,
+    reactAt: -Infinity,
   };
 }
 
@@ -51,6 +56,6 @@ export function publicId() {
 // Never hand a game the internal record (with socketId) — just identity.
 /** @param {PlayerRecord} p @returns {Player} */
 export function publicPlayer(p) {
-  const pub = { id: p.id, name: p.name, slot: p.slot, color: p.color };
-  return p.bot ? { ...pub, bot: true } : pub; // humans look exactly as before
+  const pub = { id: p.id, name: p.name, slot: p.slot, color: p.color, ...(p.char ? { char: p.char } : {}) };
+  return p.bot ? { ...pub, bot: true } : pub; // `bot` only on bots
 }

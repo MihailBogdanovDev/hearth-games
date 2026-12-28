@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { poseFor, strikeTiming, SPEED, LIE_S, CLIP_OF, CLIPS_NEEDED, reactionFor, pairFor, hitFor, FIST_CLIP, MAX_SPEED, PAIR, GETUP, CINE_T, ENTRY_TICKS } from "../screen/anim3d.js";
-import { MOVES } from "../moves.js";
+import { poseFor, strikeTiming, SPEED, LIE_S, CLIP_OF, CLIPS_NEEDED, reactionFor, pairFor, hitFor, FIST_CLIP, MAX_SPEED, clipOfMove, PAIR, GETUP, CINE_T, ENTRY_TICKS } from "../screen/anim3d.js";
+import { MOVES, movesOf } from "../moves.js";
+import { CANE_IMPACT } from "../screen/cane.js";
 import { CAST } from "../cast.js";
 
 const meta = JSON.parse(readFileSync(fileURLToPath(new URL("../assets/clips.json", import.meta.url)), "utf8"));
@@ -63,7 +64,7 @@ test("hit reactions: a light flinches (alternating sides), a heavy and a special
   assert.notEqual(hit("light", 2, "L2"), hit("light", 3, "L1"));
   assert.ok(/^FT_Hit_Head_[LR]$/.test(hit("light", 3, "L1")));
   assert.equal(hit("heavy", 1, "H"), "FT_Hit_Head_Big_F");
-  assert.equal(hit("special", 1, "RUSH"), "FT_Hit_Body_Big");
+  assert.equal(hit("special", 1, "S_FWD"), "FT_Hit_Body_Big");
   assert.equal(poseFor(fighter({ state: "knockdown", since: 4 }), meta).clip, "FT_Knockdown");
   assert.equal(poseFor(fighter({ state: "knockdown", since: 4, hit: { kind: "heavy", combo: 1, move: "SWEEP" } }), meta).clip, "FT_Sweep_Fall");
   assert.equal(poseFor(fighter({ state: "ko", since: 2 }), meta).clip, "FT_KO_Back");
@@ -86,37 +87,46 @@ test("R28: under the ult cinematic a KO / knockdown / hit fighter holds the hit 
     assert.deepEqual([held.clip, held.hold, held.t], ["AIR_Hit", true, CINE_T], state);
   }
   assert.equal(poseFor(fighter({ state: "ko", since: 0, cine: false }), meta).clip, "FT_KO_Back");
-  assert.equal(poseFor(fighter({ state: "ult", move: "ULT", mt: 6, cine: true }), meta).clip, "FT_Butterfly_Kick", "the attacker keeps its ult clip");
+  assert.equal(poseFor(fighter({ state: "ult", move: "ULT", mt: 6, cine: true }), meta).clip, "SNP_Jaws", "the attacker keeps its ult clip");
   assert.equal(poseFor(fighter({ state: "idle", cine: true }), meta).clip, "FT_Idle");
 });
 
 test("strikes: the retime rule puts the drawn impact on the sim's first active tick; never faster than 1.6x", () => {
   let checked = 0;
-  for (const [id, mv] of Object.entries(MOVES)) {
-    const clip = poseFor(fighter({ state: "attack", move: id, mt: 0 }), meta).clip;
-    assert.equal(clip, id === "ULT" ? "FT_Butterfly_Kick" : CLIP_OF[id], id);
-    const timing = strikeTiming(id, meta, "snaps");
-    assert.ok(timing && timing.speed >= 1 && timing.speed <= MAX_SPEED + 1e-9, id);
-    const impact = meta[clip].impact;
-    if (impact === undefined) { assert.deepEqual(timing, { start: 0, speed: 1 }, `${id}: no impact frame plays from 0`); continue; }
+  for (const c of Object.keys(CAST)) for (const [id, mv] of Object.entries(movesOf(c))) {
+    const label = `${c} ${id}`, state = id === "ULT" ? "ult" : "attack";
+    const clip = poseFor(fighter({ state, move: id, mt: 0, char: c }), meta).clip;
+    assert.equal(clip, clipOfMove(id, c), label);
+    const timing = strikeTiming(id, meta, c);
+    assert.ok(timing && timing.speed >= 1 && timing.speed <= MAX_SPEED + 1e-9, label);
+    const impact = (c === "silk" ? CANE_IMPACT[id] : undefined) ?? meta[clip].impact;
+    if (impact === undefined) { assert.deepEqual(timing, { start: 0, speed: 1 }, `${label}: no impact frame plays from 0`); continue; }
+    // a start-up longer than the clip's wind-up: Snaps' DEATH ROLL on the old flying kick, played from 0 at 1x, the drawn impact comes early. Task 7 (his own clips) deletes this exemption.
     const speed = Math.min(MAX_SPEED, Math.max(1, impact / mv.startup)), start = Math.max(0, impact - mv.startup * speed) / 30;
-    assert.ok(Math.abs(timing.speed - speed) < 1e-9 && Math.abs(timing.start - start) < 1e-9, id);
-    const at = poseFor(fighter({ state: id === "ULT" ? "ult" : "attack", move: id, mt: mv.startup }), meta);
+    assert.ok(Math.abs(timing.speed - speed) < 1e-9 && Math.abs(timing.start - start) < 1e-9, label);
+    const at = poseFor(fighter({ state, move: id, mt: mv.startup, char: c }), meta);
     const drawn = Math.min(meta[clip].dur, timing.start + (mv.startup * timing.speed) / 30);
-    assert.ok(Math.abs(at.t - drawn) < 1e-9);
-    if (start > 0) assert.ok(Math.abs(drawn - impact / 30) < 1e-6, `${id}: impact frame lands on the first active tick`); else assert.ok(drawn <= impact / 30 + 1e-6, `${id}: starts at 0, impact no earlier than the tick allows`);
+    assert.ok(Math.abs(at.t - drawn) < 1e-9, label);
+    if (start > 0) assert.ok(Math.abs(drawn - impact / 30) < 1e-6, `${label}: impact frame lands on the first active tick`); else assert.ok(drawn <= impact / 30 + 1e-6, `${label}: starts at 0, impact no earlier than the tick allows`);
     checked++;
   }
-  assert.ok(checked >= 12);
+  assert.ok(checked >= 60);
   // the same move twice: mt goes back, the actor restarts on that; the pose carries the key
   assert.equal(poseFor(fighter({ state: "attack", move: "L1", mt: 0 }), meta).key, poseFor(fighter({ state: "attack", move: "L1", mt: 5 }), meta).key);
 });
 
-test("each animal's ult plays its own finisher clip (cast.js ultClip); SIG_COUNTER holds the counter stance", () => {
+test("each animal's ult plays its own finisher clip (cast.js ultClip); Silk's own special holds the counter stance", () => {
   for (const [id, a] of Object.entries(CAST)) assert.equal(poseFor(fighter({ state: "ult", move: "ULT", mt: 3, char: id }), meta).clip, a.ultClip, id);
-  const c = poseFor(fighter({ state: "attack", move: "SIG_COUNTER", mt: 5 }), meta);
+  const c = poseFor(fighter({ state: "attack", move: "S_OWN", mt: 5, char: "silk" }), meta);
   assert.deepEqual([c.clip, c.loop], ["CTR_Stance", true]);
-  assert.equal(poseFor(fighter({ state: "attack", move: "SIG_PROJ", mt: 12 }), meta).clip, "FT_Throw_Obj");
+  const snaps = (move) => poseFor(fighter({ state: "attack", move, mt: 12, char: "snaps" }), meta).clip;
+  assert.deepEqual([snaps("S_OWN"), snaps("S_FWD"), snaps("RUSH"), snaps("S_UP")], ["SNP_Tail_Whip", "SNP_Dive", "FT_Flying_Kick", "SNP_Chomp"], "Snaps has bodies of his own (docs/42 §8)");
+  // everybody else's slot draws what the animal's old move drew
+  const want = { christy: "FT_Kick_Spin", dart: "FT_Throw_Obj", ringo: "FT_Throw_Obj", riot: "FT_Palm_Push", silk: "CTR_Stance" };
+  for (const [char, clip] of Object.entries(want)) {
+    const at = (move) => poseFor(fighter({ state: "attack", move, mt: 12, char }), meta).clip;
+    assert.deepEqual([at("S_OWN"), at("S_FWD"), at("RUSH"), at("S_UP")], [clip, ...(char === "silk" ? ["FT_Body_Jab", "FT_Body_Jab"] : ["FT_Flying_Kick", "FT_Flying_Kick"]), "FT_Backflip_Upper"], char);
+  }
 });
 
 test("tag: the incoming fighter runs in (FT_Run), the outgoing back-hops; a hit still wins", () => {
@@ -139,6 +149,10 @@ test("a grab that connects pairs FT_Throw_Pair_A (attacker) and _B (victim) from
   assert.ok(p.att.pose.t === PAIR.from && p.att.pose.speed > 1 && PAIR.to <= meta.FT_Throw_Pair_A.dur && PAIR.to <= meta.FT_Throw_Pair_B.dur);
   assert.ok(Math.abs(PAIR.seconds - (PAIR.to - PAIR.from) / PAIR.speed) < 1e-9);
   assert.deepEqual(p.offset, meta.FT_Throw_Pair_A.pair.fit, "the clips' recorded offset rides along");
+  // a catch of an animal's own: Snaps' DEATH ROLL has two clips of its own, from their first frame; his throw, and anybody else's S_FWD grab, stay the throw
+  const who = { a1: "snaps", b1: "riot" }, own = pairFor({ t: "grab", by: "a1", on: "b1", move: "S_FWD" }, meta, who);
+  assert.deepEqual([own.att.clip, own.mate.clip, own.att.pose.t, own.mate.pose.t], ["SNP_Roll_A", "SNP_Roll_B", 0, 0]); assert.ok(own.apart > 0 && own.att.seconds > 0 && own.mate.seconds > 0);
+  for (const [by, move] of [["a1", "GRAB"], ["b1", "S_FWD"]]) assert.equal(pairFor({ t: "grab", by, on: "x", move }, meta, who).att.clip, "FT_Throw_Pair_A", `${by} ${move}`);
   assert.equal(pairFor({ t: "tech", by: "a", on: "b" }, meta), null);
   assert.equal(pairFor({ t: "grab" }, meta), null);
   assert.equal(pairFor(null, meta), null);

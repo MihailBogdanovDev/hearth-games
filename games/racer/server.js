@@ -51,7 +51,7 @@ export function createGame(ctx, opts = {}) {
   const COUNT = opts.countdown ?? COUNTDOWN, RESULTS = opts.resultsLen ?? RESULTS_LEN, PODIUM = opts.podiumLen ?? PODIUM_LEN, DNF = opts.dnfAfter ?? DNF_AFTER;
   /** The field size chosen in pick (docs/29 §5): 4 / 6 / 8 karts, cycled by CAM on the pick screen. */
   let field = FIELDS.includes(opts.field ?? DEFAULT_FIELD) ? opts.field ?? DEFAULT_FIELD : DEFAULT_FIELD;
-  /** Everyone in the room, in join order. @type {Map<string, { name: string, color: string, bot: boolean }>} */
+  /** Everyone in the room, in join order; `char` is the alley character (if it is one of ours), then whatever was swapped to. @type {Map<string, { name: string, color: string, bot: boolean, char?: Crew }>} */
   const roster = new Map();
   /** Seat → driver id (a phone, a lobby bot, an AI filler or a human whose kart the AI took over). @type {(string | null)[]} */
   const seats = Array(FIELD_MAX).fill(null);
@@ -88,11 +88,11 @@ export function createGame(ctx, opts = {}) {
   const fieldSize = () => FIELDS.find((f) => f >= Math.max(field, platformSeated())) ?? FIELD_MAX;
   const grid = () => gridSlots(track, FIELD_MAX, GRID_STAGGER);
 
-  /** @param {string} id @param {number} seat @param {boolean} filler @param {boolean} bot @param {string} name @param {string} color @returns {Driver} */
-  function makeDriver(id, seat, filler, bot, name, color) {
+  /** @param {string} id @param {number} seat @param {boolean} filler @param {boolean} bot @param {string} name @param {string} color @param {Crew} [char] @returns {Driver} */
+  function makeDriver(id, seat, filler, bot, name, color, char) {
     const g = grid()[seat];
     return { id, seat, kart: createKart(track, g.x, g.y, g.h), entry: createEntry(), hint: 0, filler, bot, takeover: false, name, color, team: null,
-      driver: bot || filler ? DRIVERS[rngPick(DRIVERS.length)] : DRIVERS[seat % DRIVERS.length], cam: "chase", input: { dx: 0, gas: false, drift: false, brake: false, item: false },
+      driver: char ?? (bot || filler ? DRIVERS[rngPick(DRIVERS.length)] : DRIVERS[seat % DRIVERS.length]), cam: "chase", input: { dx: 0, gas: false, drift: false, brake: false, item: false },
       haptic: { ...createHaptic(), n: hapticN.get(id) ?? 0 }, brain: createBrain(filler || bot ? 0.94 + 0.06 * ctx.rng() : 1, reactFor(ctx.rng())),
       readyT: 0, wrongWay: false, armX: true, armY: true, gasT: null, rocketed: false, pressQ: false, itemPrev: false, pend: null };
   }
@@ -133,14 +133,14 @@ export function createGame(ctx, opts = {}) {
       const seat = seats.indexOf(null), t = plans.get(id);
       if (t) {
         seats[seat] = id;
-        const d = makeDriver(id, seat, false, false, r.name, r.color);
+        const d = makeDriver(id, seat, false, false, r.name, r.color, r.char);
         d.driver = crew.get(id) ?? d.driver;
         d.team = newTeam(id, t.driver, t.co);
         drivers.set(id, d);
         for (const m of [t.driver, t.co]) if (m) memberOf.set(m, id);
       } else if (r.bot && platformSeated() < FIELD_MAX) {
         seats[seat] = id;
-        const d = makeDriver(id, seat, false, true, r.name, GREY);
+        const d = makeDriver(id, seat, false, true, r.name, GREY, r.char);
         d.team = newTeam(id, null, null);
         drivers.set(id, d);
       }
@@ -172,7 +172,7 @@ export function createGame(ctx, opts = {}) {
       const seat = seats.indexOf(null);
       if (seat < 0) break;
       seats[seat] = id;
-      drivers.set(id, makeDriver(id, seat, false, r.bot, r.name, r.bot ? GREY : r.color));
+      drivers.set(id, makeDriver(id, seat, false, r.bot, r.name, r.bot ? GREY : r.color, r.char));
     }
     if (platformSeated() === 0) return;
     const want = fieldSize();
@@ -475,6 +475,13 @@ export function createGame(ctx, opts = {}) {
     return d && d.team && role ? { d, team: d.team, role } : null;
   }
 
+  /** Up / down: the next / previous driver, remembered in the roster so a reseat (mode change) keeps it. @param {Driver} d @param {number} step */
+  function swapDriver(d, step) {
+    d.driver = DRIVERS[(DRIVERS.indexOf(d.driver) + step + DRIVERS.length) % DRIVERS.length];
+    const r = roster.get(d.id);
+    if (r) r.char = d.driver;
+  }
+
   /** @param {string} pid @param {{ dx?: unknown, dy?: unknown }} input */
   function rallyInput(pid, input) {
     const m = seatOf(pid);
@@ -491,7 +498,7 @@ export function createGame(ctx, opts = {}) {
     if (pk.armX && Math.abs(dx) > PICK_STICK && pickCool <= 0) { cycleTrack(Math.sign(dx)); pickCool = PICK_REPEAT; pk.armX = false; }
     if (pk.armY && Math.abs(dy) > PICK_STICK) {
       pk.armY = false;
-      if (d.id === pid) d.driver = DRIVERS[(DRIVERS.indexOf(d.driver) + Math.sign(dy) + DRIVERS.length) % DRIVERS.length]; // the kart wears the lead's character
+      if (d.id === pid) swapDriver(d, Math.sign(dy)); // the kart wears the lead's character
     }
   }
 
@@ -568,7 +575,7 @@ export function createGame(ctx, opts = {}) {
 
   return {
     onPlayerJoin(p) {
-      roster.set(p.id, { name: String(p.name ?? "").slice(0, NAME_MAX), color: p.color, bot: p.bot === true });
+      roster.set(p.id, { name: String(p.name ?? "").slice(0, NAME_MAX), color: p.color, bot: p.bot === true, char: DRIVERS.find((c) => c === p.char) });
       const mine = drivers.get(p.id);
       if (phase !== "pick") {
         if (mine?.takeover && mine.team) { // back in a rally team's driver seat
@@ -610,7 +617,7 @@ export function createGame(ctx, opts = {}) {
       if (phase !== "pick") return;
       if (d.armX && Math.abs(dx) > PICK_STICK && pickCool <= 0) { cycleTrack(Math.sign(dx)); pickCool = PICK_REPEAT; d.armX = false; }
       if (d.armY && Math.abs(dy) > PICK_STICK) {
-        d.driver = DRIVERS[(DRIVERS.indexOf(d.driver) + Math.sign(dy) + DRIVERS.length) % DRIVERS.length]; // ↓ next, ↑ previous
+        swapDriver(d, Math.sign(dy)); // ↓ next, ↑ previous
         d.armY = false;
       }
     },

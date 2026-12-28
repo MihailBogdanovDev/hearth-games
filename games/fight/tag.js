@@ -33,7 +33,7 @@ export function createTeam(members) {
 /** A new round: the server has reset the fighters; the first member is active, the other parked, nobody out, cooldown clear, the bot rescue tag unused (R43). @param {Team} t */
 export function resetTeam(t) {
   t.active = 0; t.out = [false, false]; t.lastTag = -Infinity; t.autoIn = 0; t.leaving = null; t.rescued = false;
-  t.members[1].x = parkOf(t.side); t.members[1].y = 0;
+  t.members[1].x = parkOf(t.side); t.members[1].y = 0; t.members[1].push = null;
   t.seen = [Math.max(0, t.members[0].hpNow), Math.max(0, t.members[1].hpNow)];
 }
 
@@ -61,9 +61,11 @@ export function canTag(t, tick) {
 function enter(t, f, opp) {
   let x = edgeOf(t.side);
   if (opp) x = Math.max(opp.x - MAX_GAP, Math.min(opp.x + MAX_GAP, x));
-  f.x = Math.max(-STAGE_HALF, Math.min(STAGE_HALF, x)); f.y = 0; f.vy = 0; f.vx = 0; f.airT = -1;
+  f.x = Math.max(-STAGE_HALF, Math.min(STAGE_HALF, x)); f.y = 0; f.vy = 0; f.vx = 0; f.airT = -1; f.drop = 0;
   f.state = "idle"; f.move = null; f.mt = 0; f.stun = 0; f.invuln = 0; f.facing = t.side === "a" ? 1 : -1;
-  f.buf = null; f.dashReq = null; f.jumpReq = null; f.ultReq = false; f.shoveReq = false; f.block = false; f.string = 0; f.combo = 0;
+  f.buf = null; f.dashReq = null; f.jumpReq = null; f.ultReq = false; f.shoveReq = false; f.block = false; f.string = 0; f.combo = 0; f.push = null; f.grabSafe = 0;
+  f.aside = 0; f.landed = false; // a way out of the last stay on stage is over, for him and for the one he slid off
+  if (opp) opp.aside = 0;
 }
 
 /** Bench -> stage with a free RUSH; the active hops out (invulnerable for HOP_OUT_TICKS). Null when not allowed.
@@ -71,7 +73,7 @@ function enter(t, f, opp) {
 export function requestTag(t, tick, opp = null) {
   if (!canTag(t, tick)) return null;
   const out = activeOf(t), inn = benchOf(t);
-  out.state = "hop"; out.move = null; out.mt = 0; out.stun = 0; out.invuln = HOP_OUT_TICKS; out.buf = null; out.block = false; out.dashReq = null; out.jumpReq = null; out.ultReq = false; out.shoveReq = false;
+  out.state = "hop"; out.move = null; out.mt = 0; out.stun = 0; out.invuln = HOP_OUT_TICKS; out.buf = null; out.block = false; out.dashReq = null; out.jumpReq = null; out.ultReq = false; out.shoveReq = false; out.push = null;
   t.leaving = { f: out, t: 0, x0: out.x };
   t.active = t.active ? 0 : 1;
   t.lastTag = tick;
@@ -110,7 +112,7 @@ export function stepTeam(t, dt, opp = null, tick = 0) {
   }
   if (t.autoIn > 0 && --t.autoIn === 0) {
     const out = activeOf(t), inn = benchOf(t);
-    out.x = parkOf(t.side);
+    out.x = parkOf(t.side); out.push = null;
     t.active = t.active ? 0 : 1;
     t.lastTag = tick;
     enter(t, inn, opp);

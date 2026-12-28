@@ -103,7 +103,7 @@ export const GAMEPLAY_CLIPS = CLIPS.filter((c) => c.file !== "show").map((c) => 
 //   loopFrom    a hold-with-a-pulse clip: [loopFrom, dur] repeats in whole cycles (the last key equals the key at loopFrom, which is kept), so a variable-length hold loops there
 //   keepFingers the 30 finger tracks stay (grips); fingersOnly: ONLY the 30 finger joints (the static fist, applied over the mixer)
 
-/** @typedef {{ name: string, root: "inplace", loop?: boolean, additive?: boolean, loopFrom?: number, keepFingers?: boolean, fingersOnly?: boolean }} PoseDef */
+/** @typedef {{ name: string, root: "inplace", loop?: boolean, additive?: boolean, loopFrom?: number, keepFingers?: boolean, fingersOnly?: boolean, impact?: number }} PoseDef */
 
 /** @type {PoseDef[]} */
 export const POSE_CLIPS = [
@@ -113,6 +113,16 @@ export const POSE_CLIPS = [
   { name: "AIR_Hit", root: "inplace" },
   { name: "WALL_Splat", root: "inplace" },
   { name: "FIST", root: "inplace", fingersOnly: true },
+  // Snaps' own moves (docs/42 §8, tools/blender/moves_fight.py): one frame a tick, `impact` = the move's first active tick
+  { name: "SNP_Tail_Whip", root: "inplace", impact: 8 },
+  { name: "SNP_Dive", root: "inplace", impact: 12 },
+  { name: "SNP_Roll_A", root: "inplace" },
+  { name: "SNP_Roll_B", root: "inplace" },
+  { name: "SNP_Chomp", root: "inplace", impact: 5 },
+  // SWAMP SPIN: the grab (and the swing that misses), and the two bodies of its 2.5 s scene (screen/scenes.js)
+  { name: "SNP_Jaws", root: "inplace", impact: 6 },
+  { name: "SNP_Spin_A", root: "inplace" },
+  { name: "SNP_Spin_B", root: "inplace" },
 ];
 
 // Every clip name the game needs (gameplay + show + poses): clips.json must hold all of them (test/anims-budget.test.js), and the screen's CLIP_OF map is checked against clips.json.
@@ -128,4 +138,5 @@ export const REQUIRED_CLIPS = [
   "FT_Launched", "FT_Juggle_Float", "FT_Knockdown", "FT_Sweep_Fall", "FT_Fall_Over", "FT_KO_Back", "FT_KO_Front", "FT_Get_Up",
   "FT_Throw_Pair_A", "FT_Throw_Pair_B", "FT_Win", "FT_Lose", "FT_Taunt", "FT_Flex",
   "HIT_Leg", "HIT_Block", "CTR_Stance", "AIR_Hit", "WALL_Splat", "FIST",
+  "SNP_Tail_Whip", "SNP_Dive", "SNP_Roll_A", "SNP_Roll_B", "SNP_Chomp", "SNP_Jaws", "SNP_Spin_A", "SNP_Spin_B",
 ];

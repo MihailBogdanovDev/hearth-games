@@ -1,5 +1,5 @@
 // asset-check — light guard for docs/03 §4 (assets must be licensed + recorded). Walks every
-// games/<id>/assets/ folder and fails if a shipped asset file isn't recorded in CREDITS.md on a row
+// games/<id>/assets/ folder and the platform's own art (PLATFORM) and fails if a shipped asset file isn't recorded in CREDITS.md on a row
 // that names both the file and its folder. Not an SBOM — just "did you write it down?".
 //
 //   node scripts/asset-check.js
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GAMES = join(ROOT, "games");
+const PLATFORM = ["platform/client/crew", "platform/client/screen/alley/assets"];
 const IGNORE = new Set([".gitkeep", ".DS_Store"]);
 
 /** @param {string} dir @returns {string[]} */
@@ -27,13 +28,13 @@ function walk(dir) {
 const credits = existsSync(join(ROOT, "CREDITS.md")) ? readFileSync(join(ROOT, "CREDITS.md"), "utf8") : "";
 
 /** @type {string[]} */
-const assets = [];
+const assets = PLATFORM.flatMap((d) => walk(join(ROOT, d)));
 for (const id of readdirSync(GAMES)) {
   const dir = join(GAMES, id, "assets");
   if (existsSync(dir) && statSync(dir).isDirectory()) assets.push(...walk(dir));
 }
 
-// A row must name the file and the game's assets folder on the same line, so one game's
+// A row must name the file and its folder on the same line, so one game's
 // `thumb.png` row can't vouch for another game's thumb.png.
 const rows = credits.split("\n");
 const recorded = (/** @type {string} */ p) => {

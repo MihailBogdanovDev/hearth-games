@@ -8,6 +8,12 @@ const ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 /** A phone id the relay handed us; same rule the server's bridge applies. @param {unknown} v @returns {v is string} */
 export const validId = (v) => typeof v === "string" && ID_RE.test(v);
 
+export const MAX_BUFFERED = 256 * 1024;
+
+/** Backpressure for a slow channel: only a state frame (the next one supersedes it) is ever dropped.
+ * @param {Record<string, string>} MSG @param {{ ev?: unknown } | null | undefined} frame @param {unknown} buffered the channel's bufferedAmount @returns {boolean} */
+export const shouldSkip = (MSG, frame, buffered) => !!frame && frame.ev === MSG.STATE && typeof buffered === "number" && buffered > MAX_BUFFERED;
+
 /** @template {{ close: () => void }} P */
 export class Peers {
   /** @param {number} [max] */

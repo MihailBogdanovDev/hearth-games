@@ -223,3 +223,67 @@ test("I5 invariant: every server-side path that closes an rtc conn reaches the s
     } finally { ctx.cleanup(); }
   }
 });
+
+// ---- remote watchers over rtc (docs/35 §3) ----
+const viewerFrames = (screenGot, cid) => screenGot.filter((f) => f.ev === MSG.RTC_OUT && f.data.cid === cid).map((f) => f.data.frame);
+
+test("an rtc conn can watch: ROOM with watch:true, GAME_START when a game is running, STATE every tick, no host powers", async () => {
+  const { room, games, screen, screenGot, say, cleanup } = await boot();
+  try {
+    say(screen, MSG.RTC_UP, { cid: "p1" });
+    say(screen, MSG.RTC_MSG, { cid: "p1", frame: { ev: "join", data: { code: room.code, name: "Ann", token: "tok-ann" } } });
+    room.startGame(games.get("echo-game"));
+    clearInterval(room._timer);
+    const def = room.def;
+    say(screen, MSG.RTC_UP, { cid: "v1" });
+    say(screen, MSG.RTC_MSG, { cid: "v1", frame: { ev: "hello", data: { watch: true, code: room.code } } });
+    await new Promise((r) => setImmediate(r));
+    const got = viewerFrames(screenGot, "v1");
+    assert.equal(got.find((f) => f.ev === "room")?.data.watch, true);
+    assert.ok(got.find((f) => f.ev === "game-start"), "a running game starts for the viewer");
+    assert.ok(!got.some((f) => f.ev === "state"));
+    room._tick();
+    assert.ok(viewerFrames(screenGot, "v1").some((f) => f.ev === "state"), "state every tick");
+    const status = room.status;
+    say(screen, MSG.RTC_MSG, { cid: "v1", frame: { ev: "start", data: { id: "echo-game" } } });
+    say(screen, MSG.RTC_MSG, { cid: "v1", frame: { ev: "end" } });
+    assert.equal(room.status, status);
+    assert.equal(room.def, def);
+  } finally { cleanup(); }
+});
+
+test("an rtc viewer with the wrong code gets JOIN_ERR 'wrong room code'", async () => {
+  const { screen, screenGot, say, cleanup } = await boot();
+  try {
+    say(screen, MSG.RTC_UP, { cid: "v1" });
+    say(screen, MSG.RTC_MSG, { cid: "v1", frame: { ev: "hello", data: { watch: true, code: "NOPE" } } });
+    await new Promise((r) => setImmediate(r));
+    const err = viewerFrames(screenGot, "v1").find((f) => f.ev === MSG.JOIN_ERR);
+    assert.equal(err?.data.reason, "wrong room code");
+  } finally { cleanup(); }
+});
+
+test("lan and rtc viewers share MAX_VIEWERS = 8; the 9th is refused; rtc-down frees a slot", async () => {
+  const { hub, room, screen, screenGot, say, cleanup } = await boot();
+  try {
+    const watchHello = { ev: "hello", data: { watch: true, code: room.code } };
+    for (let i = 0; i < 4; i++) {
+      const c = new MsgConn({ id: "lanv" + i, kind: "lan", send() {} });
+      hub.attach(c);
+      c.receive(watchHello);
+    }
+    for (let i = 0; i < 4; i++) {
+      say(screen, MSG.RTC_UP, { cid: "v" + i });
+      say(screen, MSG.RTC_MSG, { cid: "v" + i, frame: watchHello });
+    }
+    say(screen, MSG.RTC_UP, { cid: "v9" });
+    say(screen, MSG.RTC_MSG, { cid: "v9", frame: watchHello });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(viewerFrames(screenGot, "v9").find((f) => f.ev === MSG.JOIN_ERR)?.data.reason, "too many people are watching");
+    assert.ok(viewerFrames(screenGot, "v3").some((f) => f.ev === "room"), "the 8th was accepted");
+    say(screen, MSG.RTC_DOWN, { cid: "v0" });
+    say(screen, MSG.RTC_MSG, { cid: "v9", frame: watchHello });
+    await new Promise((r) => setImmediate(r));
+    assert.ok(viewerFrames(screenGot, "v9").some((f) => f.ev === "room"), "a freed slot admits the next viewer");
+  } finally { cleanup(); }
+});

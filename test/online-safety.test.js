@@ -78,7 +78,7 @@ test("a remote first joiner is admin; a remote admin can't kick a human but may 
     assert.equal(b.room.adminId(), b.room.players.get("t-ann")?.id);
     ann.say("kick", { playerId: b.room.players.get("t-bob")?.id });
     assert.ok(b.room.players.has("t-bob"), "admin can't kick a human");
-    assert.ok(!b.room.banned.has("203.0.113.6"));
+    assert.equal(b.room.banned.size, 0);
     bob.say("kick", { playerId: b.room.players.get("t-ann")?.id });
     assert.ok(b.room.players.has("t-ann"), "nor can a plain player");
     ann.say("add-bot", {});
@@ -89,7 +89,7 @@ test("a remote first joiner is admin; a remote admin can't kick a human but may 
   } finally { b.close(); }
 });
 
-test("the big screen kicks a relay or rtc player: their address is banned on every path", async () => {
+test("the big screen blocks a relay or rtc player: that phone stays out on every path, its neighbours don't", async () => {
   const b = await boot();
   try {
     const ann = phone(b.hub, "relay:a", "relay", "203.0.113.5");
@@ -99,23 +99,24 @@ test("the big screen kicks a relay or rtc player: their address is banned on eve
     assert.equal(b.room.players.get("t-bob")?.ip, "203.0.113.6", "rtc via.ip is the phone-open address");
     let annClosed = false, bobClosed = false;
     ann.conn.onClose(() => { annClosed = true; }); bob.conn.onClose(() => { bobClosed = true; });
-    b.host.receive({ ev: "kick", data: { playerId: b.room.players.get("t-ann")?.id } });
-    b.host.receive({ ev: "kick", data: { playerId: b.room.players.get("t-bob")?.id } });
+    b.host.receive({ ev: "kick", data: { playerId: b.room.players.get("t-ann")?.id, block: true } });
+    b.host.receive({ ev: "kick", data: { playerId: b.room.players.get("t-bob")?.id, block: true } });
+    await new Promise((r) => setTimeout(r, 700)); // told first, cut off a moment later
     assert.ok(annClosed && bobClosed, "both conns closed");
-    assert.deepEqual([...b.room.banned].sort(), ["203.0.113.5", "203.0.113.6"]);
-    // straight back with a fresh token: relay-kicked over rtc, rtc-kicked over relay, and over the same kind
+    assert.deepEqual([...b.room.banned].sort(), ["t-ann", "t-bob"]);
+    // straight back with the same token: relay-kicked over rtc, rtc-kicked over relay, and over the same kind
     const back1 = b.rtcPhone("c-ann"); // ann's address again, but now arriving over rtc
-    back1.say("join", { code: b.room.code, name: "Ann", token: "t-ann2" });
+    back1.say("join", { code: b.room.code, name: "Ann", token: "t-ann" });
     const back2 = phone(b.hub, "relay:b2", "relay", "203.0.113.6");
-    b.join(back2, "Bob", "t-bob2");
+    b.join(back2, "Bob", "t-bob");
     const back3 = phone(b.hub, "relay:a2", "relay", "203.0.113.5");
-    b.join(back3, "Ann", "t-ann3");
-    assert.match(back2.errs()[0], /removed/);
-    assert.match(back3.errs()[0], /removed/);
+    b.join(back3, "Ann", "t-ann");
+    assert.match(back2.errs()[0], /come back/);
+    assert.match(back3.errs()[0], /come back/);
     assert.equal(b.room.players.size, 0, "nobody got back in");
-    const other = phone(b.hub, "relay:o", "relay", "198.51.100.1");
+    const other = phone(b.hub, "relay:o", "relay", "203.0.113.5");
     b.join(other, "Oli", "t-oli");
-    assert.equal(b.room.players.size, 1, "other addresses are unaffected");
+    assert.equal(b.room.players.size, 1, "another phone behind Ann's address still joins");
   } finally { b.close(); }
 });
 

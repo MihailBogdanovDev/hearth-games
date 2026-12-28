@@ -12,16 +12,19 @@ Arcade fighter (docs/34). Two cartoon animals fight on the big screen along a 2D
 |---|---|---|
 | PUNCH | south | tap a string (L1, L2, L3); BLOCK + PUNCH = grab |
 | HEAVY | east | neutral / toward = straight, up = uppercut, down = sweep |
-| SPECIAL | west | neutral / back = the animal's signature, toward / down = rush, up = rising |
+| SPECIAL | west | neutral / back = own trick, toward / down = gets to the opponent, up = upward hit (also in the first 3 air ticks) |
 | ULT | north | finisher, needs a full meter or Last Stand |
 | BLOCK | r1 | hold to guard (the only hold) |
 
 Tag: a benched phone presses any button to TAG IN. On the pick screen the first phone toggles Duel / Tag with stick up / down.
+
+The pick screen opens on your character from the alley lobby; left / right swaps it for that fight night only. Two on the same one: the first to press READY has it, the other sees TAKEN and is moved
+to the next free one (a READY in the first half second is ignored). With more than six people twins are allowed (one match still never has two the same). Bots take characters nobody holds.
 Anyone not fighting is in the crowd: the stick picks a corner (your prediction), any button cheers.
 
 ## The animals
 
-Signature (SPECIAL, neutral) and ult finisher; all stats in `cast.js`.
+Own special (SPECIAL, neutral) and ult finisher; stats in `cast.js`, move tables in `moves.js`, names in `names.js`.
 
 | Animal | Signature | Ult | Style |
 |---|---|---|---|

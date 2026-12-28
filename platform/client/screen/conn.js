@@ -4,7 +4,7 @@
 // the data channel "hearth" carries the same {ev,data,ack?} frames a relayed phone would send. The server bridges
 // the channel into the hub (platform/server/rtcbridge.js); this page is only the pipe. Plain web APIs, so it works
 // in the Electron window and in a browser tab alike. Viewers never run it.
-import { Peers, validId } from "./peers.js";
+import { Peers, validId, shouldSkip } from "./peers.js";
 
 const ICE_SERVERS = [{ urls: "stun:stun.cloudflare.com:3478" }];
 const NEVER_OPENED_MS = 30000; // forget a peer whose channel never opened
@@ -102,6 +102,7 @@ export function createHostRtc({ socket, MSG, RTCPeerConnectionImpl = /** @type {
     if (!m || !validId(m.cid)) return;
     const ch = peers.get(m.cid)?.ch;
     if (!ch || ch.readyState !== "open") return;
+    if (shouldSkip(MSG, m.frame, ch.bufferedAmount)) return; // a slow link: drop this state frame, the next one supersedes it
     try { ch.send(JSON.stringify(m.frame)); } catch { /* channel dying: its close event cleans up */ }
   });
   // our own socket to the server dropped: its bridged conns died with it, so the channels are useless

@@ -3,7 +3,7 @@
 // hitboxes, projectiles, hpPct / ult / guard bars and round + clock text. The play-test surface until the 3D screen is
 // done (docs/34 §7). Pure draw: no state of its own.
 
-import { MOVES } from "../moves.js";
+import { movesOf } from "../moves.js";
 import { CAST } from "../cast.js";
 
 const PX = 100;          // px per metre
@@ -39,8 +39,8 @@ export function drawDebug(g, w, h, s) {
     g.fillStyle = col; g.fillRect(x - (PUSH_W / 2) * PX, y - BODY_H * PX, PUSH_W * PX, BODY_H * PX);
     g.fillStyle = "#ece2d1"; g.fillRect(x + f.facing * 0.15 * PX - 4, y - BODY_H * PX + 14, 8, 8); // the facing "eye"
     g.globalAlpha = 1;
-    const mv = f.move ? MOVES[/** @type {import('../moves.js').MoveId} */ (f.move)] : null;
-    if (f.hitOn && mv && f.move !== "SIG_PROJ" && f.move !== "SIG_COUNTER") { // = hit.js hitbox()
+    const mv = f.move ? movesOf(f.char)[/** @type {import('../moves.js').MoveId} */ (f.move)] : null;
+    if (f.hitOn && mv && !mv.proj && !mv.stance) { // = hit.js hitbox()
       const reach = mv.reach * (CAST[/** @type {import('../cast.js').CharId} */ (f.char)]?.reach ?? 1), edge = f.x + (f.facing * PUSH_W) / 2, far = edge + f.facing * reach;
       g.fillStyle = "rgba(255,70,70,0.55)"; g.fillRect(Math.min(edge, far) * PX, y - BODY_H * PX, Math.abs(far - edge) * PX, BODY_H * PX);
     }

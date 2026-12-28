@@ -16,15 +16,19 @@ import { Room } from "./rooms.js";
 import { hubFromIo } from "./hub.js";
 import { loadGames, shelf, GAMES_DIR } from "./registry.js";
 import { wire } from "./net.js";
+import { roomView } from "./roomview.js";
 import { joinHosts, publicOrigin } from "./joinhost.js";
 import { makeOnline, makeStarter } from "./online.js";
 import { pickRegistry } from "./config.js";
 import { makeWifi } from "./wifi.js";
+import { buildId } from "./watchfiles.js";
 import { MSG } from "../../shared/protocol.js";
+import { wantsHostPage } from "../../shared/frontpage.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CLIENT = join(__dirname, "../client");
 const SHARED = join(__dirname, "../../shared");
+const ROOT = join(__dirname, "../..");
 
 function lanIP() {
   for (const iface of Object.values(networkInterfaces())) {
@@ -48,10 +52,17 @@ export async function startServer({ port = Number(process.env.PORT) || 5252, onl
   // ---- static ----
   app.use("/vendor", express.static(join(CLIENT, "vendor")));
   app.use("/screen", express.static(join(CLIENT, "screen"), { index: false })); // the big screen's modules (conn.js, peers.js)
+  app.use("/crew", express.static(join(CLIENT, "crew"), { index: false })); // the six character pictures (docs/40 §5)
   app.use("/shared", express.static(SHARED)); // protocol.js is browser-safe (pure ESM)
   app.use("/games", express.static(GAMES_DIR)); // per-game screen modules + assets
   app.get(["/watch", "/watch/"], (_req, res) => res.sendFile(join(CLIENT, "screen/index.html"))); // viewer mode (docs/22 §2)
-  app.get("/", (_req, res) => res.sendFile(join(CLIENT, "screen/index.html")));
+  // a phone that opens the bare address gets the join page, as on the website; HEARTH_LAN_SCREEN=1 means every device is a screen
+  app.get("/", (req, res) => {
+    const url = new URL(req.originalUrl, "http://localhost"); // only the query is read
+    res.vary("Sec-CH-UA-Mobile").vary("User-Agent");
+    if (process.env.HEARTH_LAN_SCREEN === "1" || wantsHostPage(url, (name) => req.get(name))) res.sendFile(join(CLIENT, "screen/index.html"));
+    else res.redirect(302, "/controller/" + url.search);
+  });
   app.get(["/controller", "/controller/"], (_req, res) => res.sendFile(join(CLIENT, "controller/index.html")));
   // PWA bits (manifest + icons). Plain HTTP, no service worker — see docs/11 Addendum A.
   app.use("/controller", express.static(join(CLIENT, "controller"), { index: false }));
@@ -102,20 +113,18 @@ export async function startServer({ port = Number(process.env.PORT) || 5252, onl
     return { url: controllerUrl(host), alt: fallback ? controllerUrl(fallback) : null, altLabel: "Android" };
   }
 
+  const BUILD = buildId(ROOT); // once at start: the hosted watch page compares it (docs/35 §5)
+
   async function roomInfo() {
     const { url, alt, altLabel } = joinLinks();
-    return {
-      code: room.code,
-      url,
+    return roomView({
+      room, games, url,
       lanUrl: alt, // a second link: the plain IP for Androids that can't resolve .local, or the local link when online
       lanLabel: altLabel,
       qr: await QRCode.toDataURL(url, { margin: 1, width: 320 }),
-      games: shelf(games),
-      players: room.roster(),
-      admin: room.adminId(),
-      status: room.status,
+      build: BUILD,
       online: { ...online.state, registry: starter.mode === "registry" && !fixedUrl },
-    };
+    });
   }
 
   // Wi-Fi QR (offline mode): host data, memory only; auto-fills the SSID at boot without blocking it.
@@ -141,7 +150,7 @@ export async function startServer({ port = Number(process.env.PORT) || 5252, onl
   if (boundPort !== port && port !== 0) log(`Using port ${boundPort}.`);
 
   const shelfNames = shelf(games).map((g) => g.name).join(", ") || "(none yet)";
-  log(`\n🔥 Hearth — couch co-op games`);
+  log(`\n🕹️ Back Alley Arcade — couch co-op games`);
   log(`   Room code  : ${room.code}`);
   log(`   Big screen : http://localhost:${boundPort}/`);
   const { url, alt, altLabel } = joinLinks();

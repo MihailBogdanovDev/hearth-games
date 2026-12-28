@@ -44,7 +44,7 @@ hearth/
 ├─ platform/
 │  ├─ server/
 │  │  ├─ index.js             # boot: express + socket.io + LAN IP + QR
-│  │  ├─ rooms.js             # Room lifecycle, codes, join/leave, kick, reconnect
+│  │  ├─ rooms.js             # Room lifecycle, codes, join/leave, remove/block, reconnect
 │  │  ├─ players.js           # player registry: slots, colors, names
 │  │  ├─ loop.js              # authoritative tick loop; drives active game; broadcast
 │  │  ├─ registry.js          # discover games/*, validate manifests, expose the shelf
@@ -102,7 +102,7 @@ Each game exports a **manifest** and a **factory**.
 // Return an object implementing the lifecycle. Optional hooks may be omitted (default no-op).
 export function createGame(ctx) {
   // ctx (injected by the platform — the ONLY way a game touches the outside world):
-  //   ctx.players()            → live array of { id, name, slot, color, bot? } in this room
+  //   ctx.players()            → live array of { id, name, slot, color, bot?, char? } in this room
   //                              (lobby bots only for games with "bots": true — see §Bots)
   //   ctx.broadcastEvent(e)    → queue a one-shot fx event for this tick's broadcast
   //   ctx.rng()                → seeded random in [0,1)
@@ -137,6 +137,9 @@ export function createGame(ctx) {
 4. **No wall-clock timers of your own** for the sim — advance off the `dt` passed to `tick`. (You may
    read `ctx.now()`.) This keeps the loop authoritative and pausable.
 5. **Never trust controller data.** `data` on an action is untrusted — range/type check it (doc 03).
+
+`Player.char` is the character chosen in the lobby (an id from `shared/crew.js`, docs/40). It is optional; a
+game that ignores it works as before.
 
 ### Bots (optional, docs/16)
 
@@ -283,7 +286,10 @@ export const controls = {
 |-----------|---------|---------|------|
 | screen → server | `hello` | `{}` | big screen boots → server makes/【joins room, replies `room` |
 | server → screen | `room` | `{ code, qr, games[] }` | show code/QR + the shelf |
-| controller → server | `join` | `{ code, name }` | phone joins a room |
+| controller → server | `join` | `{ code, name, char? }` | phone joins a room |
+| controller → server | `character` | `{ id }` | pick your character (lobby only; docs/40) |
+| controller → server | `react` | `{ id }` | lobby reaction, one a second |
+| server → screens | `reacted` | `{ playerId, id }` | show it (big screens and watchers, not phones) |
 | server → controller | `joined` | `{ id, slot, color }` | join accepted |
 | host → server | `pick-game` / `start` | `{ id }` | lobby selection + launch |
 | server → all | `game-start` | `{ id }` | screen loads renderer; controllers load scheme |
@@ -293,7 +299,8 @@ export const controls = {
 | server → all | `state` | `{ state, events[] }` | every tick |
 | server → all | `game-over` | `{ result }` | → back to lobby |
 | both → server | `ping-rt` | ack | latency |
-| host → server | `kick` | `{ playerId }` | remove a player (a phone or a bot) |
+| host → server | `kick` | `{ playerId, block? }` | remove a player (a phone or a bot); `block`: keep that phone out |
+| server → controller | `removed` | `{ blocked, code? }` | the big screen took you out; `code`: what to join again with |
 | host → server | `add-bot` | `{}` | add a lobby bot (lobby only, free slot; docs/16) |
 
 The platform validates/clamps everything on the way in (doc 03 §2, FR-7.1) before it ever reaches a

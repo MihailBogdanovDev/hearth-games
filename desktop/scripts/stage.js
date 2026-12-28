@@ -5,17 +5,17 @@ import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { appPackageJson } from "./stage-pkg.js";
+import { SKIP_DIRS } from "../../platform/server/watchfiles.js"; // one list with the watch build id (docs/35 §1)
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const root = join(desktop, "..");
 const out = join(desktop, "app");
-const SKIP = new Set(["test", "tools", "hf", "local", "node_modules"]);
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
 for (const dir of ["platform", "shared", "games"]) {
-  cpSync(join(root, dir), join(out, dir), { recursive: true, filter: (src) => !SKIP.has(basename(src)) });
+  cpSync(join(root, dir), join(out, dir), { recursive: true, filter: (src) => !SKIP_DIRS.has(basename(src)) });
 }
 for (const f of ["main.js", "preload.js", "error.html"]) cpSync(join(desktop, f), join(out, f));
 if (existsSync(join(root, "CREDITS.md"))) cpSync(join(root, "CREDITS.md"), join(out, "CREDITS.md"));

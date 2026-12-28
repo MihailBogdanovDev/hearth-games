@@ -515,3 +515,29 @@ test("review: an AI takeover kart that wins does not credit the departed phone i
   assert.ok(g.st().results[0].time !== null, "someone finished");
   assert.deepEqual(g.st().tally, {});
 });
+
+test("alley character: a phone starts the pick screen as its char; none or an unknown one goes by seat", () => {
+  const g = setup(0);
+  g.join(1); g.join(2, { char: "gremlin" }); g.join(3, { char: "silk" }); g.join(4, { char: "snaps" });
+  const d = g.st().pick.drivers;
+  assert.deepEqual([d.p1, d.p2, d.p3, d.p4], ["snaps", "dart", "silk", "snaps"]);
+  assert.equal(g.st().karts.find((k) => k.id === "p3").driver, "silk");
+});
+
+test("alley character: a lobby bot drives as its char", () => {
+  const g = setup(1);
+  g.join(2, { bot: true, id: "bot:1", char: "christy" });
+  assert.equal(g.st().pick.drivers["bot:1"], "christy");
+});
+
+test("alley character: down still swaps and the choice stays for the next race", () => {
+  const g = setup(0, { ...OPTS, dnfAfter: 1, resultsLen: 1, podiumLen: 1, field: 4 });
+  const p = g.join(1, { char: "silk" });
+  g.game.onInput(p, { dx: 0, dy: 1 }); g.game.onInput(p, { dx: 0, dy: 0 });
+  assert.equal(g.st().pick.drivers.p1, "christy");
+  g.game.onAction(p, "drift", true); g.ticks(3.1);
+  assert.equal(g.st().phase, "race");
+  for (let i = 0; i < 300 * 30 && g.st().phase !== "pick"; i++) g.game.tick(1 / 30);
+  assert.equal(g.st().phase, "pick");
+  assert.equal(g.st().pick.drivers.p1, "christy");
+});

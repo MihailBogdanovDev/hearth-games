@@ -84,7 +84,7 @@ These use existing controller fields only, so the platform doesn't change: `stic
 
 - **Combos:**
   - PUNCH after a landed or blocked PUNCH continues the string, up to 3 hits.
-  - HEAVY or SPECIAL during the string's hit or block window **cancels** into that move. So L, L, H and L, L, S are the two "real combos".
+  - HEAVY or SPECIAL during the string's hit or block window **cancels** into that move. So L, L, H and L, L, S are the two "real combos" (not with a special that needs more than 10 ticks to start: Snaps' DEATH ROLL gets no sure catch, §5.3).
   - An uppercut launch can be followed by up to 3 airborne hits (§5.2).
 - **One press is buffered for 8 ticks.** It fires on the first tick the fighter can act.
 - **Shove:** pressing BLOCK + toward while in blockstun spends half the ult meter, pushes the attacker 1.5 m away and deals no damage.
@@ -146,7 +146,7 @@ These use existing controller fields only, so the platform doesn't change: `stic
 | Signature (S) | see §5.3 | | | | | | 6 | |
 | Ult | 4 (TV freeze) + 6 | 4 | 20 | 1.4 | 280 | cinematic | 12 | Not scaled |
 
-Each animal varies only speed, reach and HP, within ±10 %. The frame data above is shared, which keeps balance tractable.
+Each animal varies only speed, reach and HP, within ±10 %. The frame data above is shared, which keeps balance tractable. Exceptions: Silk's cane (docs/37) and the own specials (docs/42), which so far only Snaps has: his three take the place of Signature, Rush and Rising (table in §5.3). The tag-in stays the shared Rush.
 
 ### 5.2 Hits, blocks, grabs, combos
 
@@ -184,12 +184,25 @@ Personalities drive the bots (§6). Signature moves come from one of four archet
 
 | Animal | HP | Walk | Reach | Signature | Ult finisher clip | Bot personality |
 |---|---|---|---|---|---|---|
-| snaps | 950 | +10 % | 0 | Spin | Butterfly kick (the Mixamo hurricane kick export is broken, §12) | rushdown |
+| snaps | 950 | +10 % | 0 | His own three (below) | Butterfly kick (the Mixamo hurricane kick export is broken, §12) | rushdown |
 | dart | 900 | +10 % | +10 % | Projectile | Flying kick | zoner |
 | riot | 1100 | −10 % | 0 | Command grab | Big uppercut | grappler |
 | ringo | 1000 | 0 | 0 | Projectile | Spinning back kick | all-rounder |
-| silk | 950 | 0 | +5 % | Counter | Flying knee | counter-puncher |
+| silk | 950 | 0 | +5 % | Counter | Cane flurry, neck hook, crack | counter-puncher |
 | christy | 1050 | −5 % | 0 | Spin | Haymaker flurry | brawler |
+
+Silk fights with a walking cane: longer reach, slower and weaker lights, his own move numbers (docs/37).
+
+**Snaps' specials** (docs/42; hit-stop 6 for all three)
+
+| Move | Stick | Startup | Active | Recovery | Reach | Dmg | Hitstun / blockstun | Guard | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| TAIL WHIP | neutral / back | 8 | 4 | 15 | 1.2 | 100 | 14 / 9 | 20 | knockback 1.0 m |
+| DEATH ROLL | toward / down | 12 | 4 | 18 | 0.7 (+1.4 travel) | 130 | knockdown / — | 0 | Cannot be blocked; the travel ends where it catches |
+| GATOR CHOMP | up | 5 | 5 | 15 | 0.8 | 105 | launch / 8 | 20 | Invulnerable on ticks 1–5 |
+
+- **Not blockable** (DEATH ROLL, and Riot's grab special): catches a standing or blocking opponent. It can be jumped over, and any active strike beats it. It catches nobody in the first 6 ticks after a hitstun, else punch, punch, dive would land on the first free tick. The normal grab has no such rule.
+- After two landed punches TAIL WHIP and GATOR CHOMP are sure hits; DEATH ROLL misses.
 
 ### 5.4 Ult meter and Last Stand
 
@@ -239,6 +252,7 @@ Bots use **the same pipeline as phones**: buffered presses, block holds and the 
 - **Decisions** come from a per-range utility table (far / mid / close / defending / waking up), sampled every 3–6 t. The table is weighted by the animal's personality (§5.3).
 - **Blocked strings (R37):** a bot counts the hits it blocks in one blockstun stretch (its own guard drops, on its own view). After 3, it rolls its level's punish chance once and, on a pass, holds a punish press so it fires on its first free tick: a grab when the attacker stands in grab reach, else the heavy (or the sweep past the heavy's reach). It reads only its own state and the attacker's position, never his move.
 - **Jump habit (R37):** a jump-in lands before any reaction (14 t), so a bot that has *seen* 3 jumps within 4 s (on its reaction-delayed view) treats the opponent as a jumper: its pre-emptive guard reaches the level's range (Easy 1.8 m, Normal / Hard 2.6 m; 1.5 m otherwise), and one blocked hit is enough to roll the level's jump-spam punish chance (Easy 25 %, Normal / Hard 100 %; R39) for a held punish (the uppercut in reach, else heavy / sweep).
+- **Specials:** a bot reads each special's range (reach + travel) and use from its move table: it walks closer before a dive or a swing that would fall short, weighs a special that cannot be blocked like a grab, and counts a special that is 6 or more ticks behind on block as one to punish. Snaps' bot often follows two landed punches with TAIL WHIP or GATOR CHOMP.
 - **Rubber-band:** a bot leading by more than 40 % HP has 15 percentage points less block chance.
 
 ## 7. Screen
@@ -252,9 +266,9 @@ Bots use **the same pipeline as phones**: buffered presses, block holds and the 
 - **Juice:**
   - Hitstop is shared by both fighters; the victim shakes ±0.03 m.
   - Heavies flash white for 1 t, and only heavies and above shake the screen.
-  - POW sprites scale 0.5× / 1× / 2× for light / heavy / ult.
+  - Hit bursts (docs/42 §7): a light hit is a small star without a word (0.25×); heavy, special and grab a POW at 0.5×, for 0.3 s, beside the head of the one hit and away from the attacker. The finisher's POW is 140 units, above him on the same side.
   - Pop-ups: COMBO ×N, TECH!, COUNTER!, GUARD CRUSH, LAST STAND!, WALL!
-  - Synthesized SFX. No voice or announcer.
+  - Synthesized hits and calls; recorded fight music, ring bell and crowd (`screen/music.js`, CC0, rows in CREDITS). The music drops during a finisher and is back at the blow. No voice or announcer.
 - **HUD (2D):**
   - Arcade top bars: health with a red recoverable part, name, animal, round pips, and the timer in the middle.
   - The ult meter at the bottom pulses when full.
@@ -369,7 +383,7 @@ out on `play/bonk-brawl` for the owner while the release finished.
   (grab in reach, else heavy, else sweep) and answer jump habits (guard early, punish after one blocked hit); per level
   (R39): Easy 1.8 m / 25 %, Normal and Hard 2.6 m / 100 %.
 - **Ult press is buffered** for 8 ticks and beats a mashed normal that started the same tick (R27).
-- **Prejump cancel (R10):** HEAVY or SPECIAL pressed during the 3-tick prejump turns the jump into UP / RISING.
+- **Prejump cancel (R10):** HEAVY or SPECIAL pressed during the 3-tick prejump turns the jump into UP or the upward special.
 - **Projectiles fly at 0.6 m** so a jump clears them (R16). Grabs never hit airborne targets; the command grab has no tech (R14).
 - **Double KO** is a draw round (R21). Time-out ties use an epsilon; sudden death ends on the next clean (non-trade) hit.
 - **Meter** counts the damage actually dealt after scaling (R22). Ult damage lands at the hit; the screen hides the

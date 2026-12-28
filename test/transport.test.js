@@ -115,12 +115,14 @@ test("only a loopback socket.io conn can host: rtc and relay hello is refused", 
       assert.equal(room.hostSocketId, null);
       assert.equal(p.got("room").length, 0);
       p.say("hello", { watch: true, code: room.code });
-      assert.match(p.got("join-err")[1].data.reason, /same network as the host/, kind + " cannot watch yet");
+      if (kind === "relay") assert.equal(p.got("join-err")[1].data.reason, "watching needs a direct connection");
+      else await new Promise((r) => setImmediate(r)), assert.equal(p.got("room")[0]?.data.watch, true, "rtc may watch, never host");
+      assert.equal(room.hostSocketId, null);
     }
   } finally { close(); }
 });
 
-test("kick closes the target conn and bans a remote phone's address", async () => {
+test("a block closes the target conn, a moment after telling it, and keeps its token out", async () => {
   const { hub, room, close } = await boot();
   try {
     const victim = phone("r1");
@@ -137,15 +139,16 @@ test("kick closes the target conn and bans a remote phone's address", async () =
 
     let closed = false;
     victim.conn.onClose(() => { closed = true; });
-    host.say("kick", { playerId: id });
+    host.say("kick", { playerId: id, block: true });
+    await new Promise((r) => setTimeout(r, 700));
     assert.ok(closed, "the kicked conn is closed");
     assert.equal(room.byId(id), undefined);
-    assert.ok(room.banned.has("1.2.3.4"));
+    assert.ok(room.banned.has("tok-vic"));
 
     const back = phone("r2");
     hub.attach(back.conn);
-    back.say("join", { code: room.code, name: "Vic", token: "tok-vic2" });
-    assert.match(back.got("join-err")[0].data.reason, /removed/);
+    back.say("join", { code: room.code, name: "Vic", token: "tok-vic" });
+    assert.match(back.got("join-err")[0].data.reason, /come back/);
   } finally { close(); }
 });
 
@@ -165,5 +168,21 @@ test("a panel goes only to the owning conn", async () => {
     assert.equal(a.got("panel").length, 1);
     assert.equal(b.got("panel").length, 0);
     room.game = null; room.def = null; room.status = "lobby";
+  } finally { close(); }
+});
+
+test("a relay conn asking to watch is refused and never gets state", async () => {
+  const { hub, room, def, close } = await boot();
+  try {
+    const r = phone("r1");
+    hub.attach(r.conn);
+    r.say("hello", { watch: true, code: room.code });
+    await new Promise((res) => setImmediate(res));
+    assert.equal(r.got("join-err")[0]?.data.reason, "watching needs a direct connection");
+    assert.ok(!r.conn.rooms.has("screens"));
+    room.startGame(def);
+    clearInterval(room._timer);
+    room._tick();
+    assert.equal(r.got("state").length, 0);
   } finally { close(); }
 });

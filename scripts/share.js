@@ -5,7 +5,7 @@
 // https:// address (which also unlocks browser tilt). The game still runs on this computer; only the
 // big screen on this computer can host (#119). Ctrl+C stops both.
 //
-// Needs ngrok installed and signed in once (`ngrok config add-authtoken …`, done by you, not by Hearth).
+// Needs ngrok installed and signed in once (`ngrok config add-authtoken …`, done by you, not by Back Alley Arcade).
 // Optional: HEARTH_NGROK_DOMAIN=<your free static domain> keeps the same address every time.
 
 import { spawn } from "node:child_process";
@@ -18,7 +18,7 @@ if (process.env.HEARTH_NGROK_DOMAIN) args.push("--url", process.env.HEARTH_NGROK
 
 // Refuse a busy port before opening the tunnel, so it never points at some other server (review).
 await new Promise((ok) => {
-  const probe = createServer().once("error", () => { console.error(`Port ${PORT} is in use — stop the other Hearth server (or set PORT) first.`); process.exit(1); });
+  const probe = createServer().once("error", () => { console.error(`Port ${PORT} is in use — stop the other Back Alley Arcade server (or set PORT) first.`); process.exit(1); });
   probe.listen(Number(PORT), () => probe.close(ok));
 });
 

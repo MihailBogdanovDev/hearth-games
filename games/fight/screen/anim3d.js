@@ -7,12 +7,13 @@
 // when even that cannot line up (a long lead-in) the lead-in is skipped by starting later in the clip.
 //
 // Vertical: the sim's `y` (metres) is the jump height. The `stripY` clips (jumps, air attacks, launch) carry no hips lift of their own, so actors3d.js lifts the actor root by `y`;
-// grounded specials (RUSH, RISING ...) keep their visual hop in the clip.
+// grounded specials (S_FWD, S_UP ...) keep their visual hop in the clip.
 //
 // Cinematic hold (R28): the server sends `ko` on the ult-hit tick, 75 ticks BEFORE the ult cinematic ends. A fighter view with `cine: true` holds the HIT pose
 // (AIR_Hit, frozen) instead of falling/KO: actors3d passes it while `ctx.cine` is set (neon3d `frame({ cine })`). Task 10 raises it for the 2.5 s of the cinematic.
 
-import { MOVES } from "../moves.js";
+import { MOVES, movesOf } from "../moves.js";
+import { CANE_CLIP, CANE_IMPACT, RIPOSTE_TICKS, hasCane } from "./cane.js";
 import { CAST } from "../cast.js";
 import { JUMP } from "../fighter.js";
 import { ULT_IMPACT_S } from "./cam3d.js";
@@ -27,23 +28,25 @@ export const FIST_CLIP = "FIST";
 export const CLIP_OF = /** @type {Record<string, string>} */ ({
   // moves (moves.js MOVES)
   L1: "FT_Jab", L2: "FT_Cross", L3: "FT_Hook_Rear", H: "FT_Kick_Round", UP: "FT_Upper_Lead", SWEEP: "FT_Kick_Low", AIR_P: "FT_Air_Kick", AIR_K: "FT_Flip_Kick",
-  GRAB: "FT_Palm_Push", RUSH: "FT_Flying_Kick", RISING: "FT_Backflip_Upper",
-  SIG_PROJ: "FT_Throw_Obj", SIG_SPIN: "FT_Kick_Spin", SIG_COUNTER: "CTR_Stance", SIG_CMDGRAB: "FT_Palm_Push", ULT: "FT_Butterfly_Kick",
+  GRAB: "FT_Palm_Push", RUSH: "FT_Flying_Kick", S_OWN: "FT_Kick_Spin", S_FWD: "FT_Flying_Kick", S_UP: "FT_Backflip_Upper", ULT: "FT_Butterfly_Kick",
   // states (fighter.js FState). hitstun picks among the FT_Hit_* by what hit it; knockdown / ko among their falls (see poseFor)
   idle: "FT_Idle", walk: "FT_Step_Fwd", dash: "FT_Run", hop: "FT_Dodge_Back", prejump: "FT_Jump_Up", air: "FT_Fall_Idle", land: "FT_Land", attack: "FT_Jab",
   hitstun: "FT_Hit_Head_F", blockstun: "FT_Block_High", knockdown: "FT_Knockdown", getup: "FT_Get_Up",
   ult: "FT_Butterfly_Kick", crushed: "FT_Dazed_Loop", tech: "FT_Dodge_Back", ko: "FT_KO_Back",
 });
 
+/** Where an animal's move in a slot has a body of its own. @type {Record<string, Record<string, string>>} */
+export const CHAR_CLIP = { snaps: { S_OWN: "SNP_Tail_Whip", S_FWD: "SNP_Dive", S_UP: "SNP_Chomp" }, dart: { S_OWN: "FT_Throw_Obj" }, riot: { S_OWN: "FT_Palm_Push" }, ringo: { S_OWN: "FT_Throw_Obj" }, silk: { S_OWN: "CTR_Stance" } };
+
 /** The finisher clip of each animal (cast.js ultClip). @param {string} char */
 export const ultClipOf = (char) => /** @type {Record<string, any>} */ (CAST)[char]?.ultClip ?? CLIP_OF.ULT;
 
 /** Every clip this module can name, for the load-time check (neon3d loadCrew) and a test against clips.json. */
 export const CLIPS_NEEDED = [...new Set([
-  ...Object.values(CLIP_OF), ...Object.values(CAST).map((c) => c.ultClip),
+  ...Object.values(CLIP_OF), ...Object.values(CHAR_CLIP).flatMap((c) => Object.values(c)), ...Object.values(CANE_CLIP), ...Object.values(CAST).map((c) => c.ultClip),
   "FT_Step_Back", "FT_Jump_InPlace", "FT_Fall_Idle", "FT_Run", "FT_Dodge_Back", "FT_Sweep_Fall", "FT_Knockdown", "FT_KO_Front", "FT_Launched", "FT_Juggle_Float",
   "FT_Hit_Head_L", "FT_Hit_Head_R", "FT_Hit_Head_Big_F", "FT_Hit_Body", "FT_Hit_Body_Big", "FT_Hit_Upper", "FT_Block_High",
-  "FT_Throw_Pair_A", "FT_Throw_Pair_B", "AIR_Hit", "WALL_Splat", "HIT_Block", "HIT_Leg", "FT_Win", "FT_Lose", "FT_Taunt", "FT_Flex", FIST_CLIP,
+  "FT_Throw_Pair_A", "FT_Throw_Pair_B", "SNP_Roll_A", "SNP_Roll_B", "SNP_Spin_A", "SNP_Spin_B", "AIR_Hit", "WALL_Splat", "HIT_Block", "HIT_Leg", "FT_Win", "FT_Lose", "FT_Taunt", "FT_Flex", FIST_CLIP,
 ])];
 
 /** @typedef {{ clip: string, start: number, speed: number, loop: boolean, fade: number, key: string, t: number, additive?: boolean, cel?: boolean, hold?: boolean, cap?: number }} Pose
@@ -51,22 +54,23 @@ export const CLIPS_NEEDED = [...new Set([
 /** What the screen knows of one fighter: the sim's state / move / mt, plus what it tracks itself.
  * `mv` footwork velocity relative to the facing (m/s, fwd > 0 = toward the opponent); `since` ticks in the current state (continuous across prejump -> air: `jt`);
  * `y` jump height (m); `char` the animal (its ult clip); `jumpFwd` the jump travels sideways; `hit` what last hit it ({ kind, combo }); `air` it was hit again while airborne (juggle);
- * `wall` a wall bounce; `entry` / `exit` ticks since a tag in / out; `cine` the ult cinematic is running: hold the hit pose; `won` at the end of the match; `show` a show clip.
+ * `wall` a wall bounce, `wallT` ticks since it (the splat's clock); `entry` / `exit` ticks since a tag in / out; `cine` the ult cinematic is running: hold the hit pose; `won` at the end of the match; `show` a show clip.
  * @typedef {{ state: string, move: string | null, mt: number, char?: string, mv?: { fwd: number }, since?: number, jt?: number, y?: number, jumpFwd?: boolean,
- *   hit?: { kind: string, combo: number, move?: string } | null, air?: boolean, wall?: boolean, entry?: number, exit?: number, cine?: boolean, cineT?: number, won?: "win" | "lose" | null, show?: string }} FighterView */
+ *   hit?: { kind: string, combo: number, move?: string } | null, air?: boolean, wall?: boolean, wallT?: number, entry?: number, exit?: number, cine?: boolean, cineT?: number, won?: "win" | "lose" | null, show?: string, intro?: boolean, riposte?: number }} FighterView
+ * `intro` the walk-on before the bell; `riposte` ticks since Silk's counter caught a hit */
 
 /** @param {number} v @param {number} a @param {number} b */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/** The clip of a move for an animal (the ult is per animal). @param {string} moveId @param {string} [char] */
-export const clipOfMove = (moveId, char) => (moveId === "ULT" ? ultClipOf(char ?? "") : CLIP_OF[moveId]);
+/** The clip of a move for an animal (the ult and some specials are per animal, Silk's cane moves have their own bodies). @param {string} moveId @param {string} [char] */
+export const clipOfMove = (moveId, char) => (moveId === "ULT" ? ultClipOf(char ?? "") : (char && hasCane(char) && CANE_CLIP[moveId]) || CHAR_CLIP[char ?? ""]?.[moveId] || CLIP_OF[moveId]);
 
 /** Start frame and speed that put a strike's drawn impact on the sim's first active tick. null when the move has no clip or the clip has no impact frame.
  * @param {string} moveId @param {Record<string, any>} meta clips.json @param {string} [char] @returns {{ start: number, speed: number } | null} start in seconds */
 export function strikeTiming(moveId, meta, char) {
-  const mv = /** @type {Record<string, any>} */ (MOVES)[moveId], clip = clipOfMove(moveId, char);
+  const mv = /** @type {Record<string, any>} */ (movesOf(char ?? ""))[moveId], clip = clipOfMove(moveId, char);
   if (!mv || !clip || !meta[clip]) return null;
-  const impact = meta[clip].impact;
+  const impact = (char && hasCane(char) ? CANE_IMPACT[moveId] : undefined) ?? meta[clip].impact;
   if (impact === undefined) return { start: 0, speed: 1 };
   const speed = Math.min(MAX_SPEED, Math.max(1, impact / mv.startup));
   return { start: Math.max(0, impact - mv.startup * speed) / FPS, speed };
@@ -118,6 +122,10 @@ export function poseFor(f, meta) {
     const clip = clipOfMove("ULT", f.char), m = meta[clip];
     if (m) { const speed = ((m.impact ?? 15) / FPS) / ULT_IMPACT_S; return pose(clip, { speed, fade: 0.1, key: `${clip}:cine`, t: Math.min(m.dur, f.cineT * speed) }); }
   }
+  if (f.riposte !== undefined && f.riposte < RIPOSTE_TICKS && f.state === "attack" && meta.FT_Elbow) { // the counter caught a hit: he cracks back (docs/37)
+    const start = 26 / FPS, speed = 1.4;
+    return pose("FT_Elbow", { start, speed, fade: 0.04, key: "FT_Elbow:riposte", t: Math.min(meta.FT_Elbow.dur, start + f.riposte * TICK * speed) });
+  }
   if (mv && (f.state === "attack" || f.state === "ult")) {
     const id = /** @type {string} */ (f.move), clip = clipOfMove(id, f.char), timing = strikeTiming(id, meta, f.char) ?? { start: 0, speed: 1 };
     const t = Math.min(meta[clip] ? meta[clip].dur : 9, timing.start + (f.mt * timing.speed) / FPS);
@@ -138,7 +146,7 @@ export function poseFor(f, meta) {
     case "prejump": case "air": return jumpPose(f, meta);
     case "land": return pose(CLIP_OF.land, { speed: SPEED.land, fade: 0.05, t: since * TICK * SPEED.land });
     case "hitstun":
-      if (f.wall) return pose("WALL_Splat", { fade: 0.04, hold: true, t: since * TICK, key: "WALL_Splat" });
+      if (f.wall) return pose("WALL_Splat", { fade: 0.04, hold: true, t: (f.wallT ?? since) * TICK, key: "WALL_Splat" });
       if ((f.y ?? 0) > 0) return f.air ? pose("AIR_Hit", { fade: 0.04, hold: true, t: since * TICK, key: "AIR_Hit" }) : pose("FT_Launched", { fade: 0.04, hold: true, speed: SPEED.launched, t: since * TICK * SPEED.launched, key: "FT_Launched" });
       return flinchPose(f, meta);
     case "blockstun": return pose(CLIP_OF.blockstun, { fade: 0.05, hold: true, cap: GUARD_CAP, speed: 1.6, t: Math.min(GUARD_CAP, since * TICK * 1.6), key: "FT_Block_High:guard" });
@@ -154,6 +162,7 @@ export function poseFor(f, meta) {
   }
   if (f.won === "win") return pose("FT_Win", { fade: 0.3, cel: true });
   if (f.won === "lose") return pose("FT_Lose", { fade: 0.3 });
+  if (f.intro && f.state === "idle" && hasCane(f.char ?? "")) return pose(CLIP_OF.idle, { loop: true, fade: 0.3, cel: true }); // he waits upright, leaning on the cane
   if (f.show) return pose(f.show, { fade: 0.25, loop: f.show === "FT_Taunt", key: `${f.show}:show` });
   const step = f.state === "walk" ? stepFor(f.mv) : null;
   if (step) return pose(step.clip, { loop: true, speed: step.speed, fade: 0.15 });
@@ -163,16 +172,25 @@ export function poseFor(f, meta) {
 /** A tag: the incoming fighter runs in for this many ticks (FT_Run), the outgoing one back-hops (tag.js HOP_OUT_TICKS). */
 export const ENTRY_TICKS = 15, HOP_TICKS = 10;
 
+/** A catch of an animal's own (docs/42 §8), where it is not the throw: the two clips from their first frame, `apart` m between the two in them. The victim's ends lying. */
+export const CHAR_PAIR = /** @type {Record<string, Record<string, { att: string, mate: string, apart: number }>>} */ ({ snaps: { S_FWD: { att: "SNP_Roll_A", mate: "SNP_Roll_B", apart: 0.9 } } });
+
 /** The throw pair (docs/34 §5.2): a grab that connects plays FT_Throw_Pair_A on the attacker and _B on the victim, both from the same tick.
  * The pair clips are authored with a 4 m approach; the part that plays is `from`..`to` seconds, at the speed that fits `seconds` (the sim's knockdown, 20 ticks; the get-up is the sim's `getup` state after it).
  * The screen pins each body to its sim spot (the clips' root drift is cancelled, actors3d) and the facings are the sim's: the pair's recorded offset (`meta.pair.fit`) is
- * only the authored approach. @param {any} e the server's `grab` event @param {Record<string, any>} meta */
-export function pairFor(e, meta) {
+ * only the authored approach. A special with a pair of its own (CHAR_PAIR) plays that one, whole, each body for its clip's length. `end`: where in his clip the one caught lies, so a knock-out leaves him there.
+ * @param {any} e the server's `grab` event @param {Record<string, any>} meta @param {Record<string, string>} [chars] fighter id -> animal */
+export function pairFor(e, meta, chars = {}) {
   if (!e || e.t !== "grab" || typeof e.by !== "string" || typeof e.on !== "string") return null;
+  const own = CHAR_PAIR[chars[e.by]]?.[e.move];
+  if (own && meta[own.att] && meta[own.mate]) {
+    const mk = (/** @type {string} */ id, /** @type {string} */ clip) => ({ id, clip, seconds: meta[clip].dur, pose: pose(clip, { fade: PAIR.fade, key: `${clip}:pair`, hold: true }) });
+    return { att: mk(e.by, own.att), mate: { ...mk(e.on, own.mate), end: meta[own.mate].dur }, from: 0, offset: null, apart: own.apart };
+  }
   const a = meta.FT_Throw_Pair_A, b = meta.FT_Throw_Pair_B;
   if (!a || !b) return null;
-  const mk = (/** @type {string} */ id, /** @type {string} */ clip) => ({ id, clip, pose: pose(clip, { fade: PAIR.fade, key: `${clip}:pair`, start: PAIR.from, speed: PAIR.speed, t: PAIR.from }) });
-  return { att: mk(e.by, "FT_Throw_Pair_A"), mate: mk(e.on, "FT_Throw_Pair_B"), seconds: PAIR.seconds, from: PAIR.from, offset: a.pair?.fit ?? null };
+  const mk = (/** @type {string} */ id, /** @type {string} */ clip) => ({ id, clip, seconds: PAIR.seconds, pose: pose(clip, { fade: PAIR.fade, key: `${clip}:pair`, start: PAIR.from, speed: PAIR.speed, t: PAIR.from }) });
+  return { att: mk(e.by, "FT_Throw_Pair_A"), mate: { ...mk(e.on, "FT_Throw_Pair_B"), end: PAIR.to }, from: PAIR.from, offset: a.pair?.fit ?? null };
 }
 /** `fade` the crossfade into a pair clip; `from` / `to` the played stretch (s); `seconds` how long it runs on screen; `speed` = (to - from) / seconds. */
 export const PAIR = { fade: 0.08, from: 2.2, to: 3.5, seconds: 0.67, get speed() { return (this.to - this.from) / this.seconds; } };

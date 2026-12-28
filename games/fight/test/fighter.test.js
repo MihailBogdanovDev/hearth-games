@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFighter, press, setBlock, stick, stepFighter, actionable, hurt, blockHit, startMove,
-  STAGE_HALF, MAX_GAP, PUSH_W, DASH, HOP, JUMP, BLOCK_STALE_TICKS, KD_TICKS, GETUP_TICKS } from "../fighter.js";
-import { MOVES } from "../moves.js";
+import { createFighter, press, setBlock, stick, stepFighter, glide, actionable, part, hurt, blockHit, startMove, startPush, PUSH_CURVE, BLOCK_CURVE,
+  STAGE_HALF, MAX_GAP, PUSH_W, SEPARATE, DASH, HOP, JUMP, AIR_UP_TICKS, BLOCK_STALE_TICKS, KD_TICKS, GETUP_TICKS } from "../fighter.js";
+import { MOVES, movesOf } from "../moves.js";
+import { resolve } from "../hit.js";
 
 const mk = (ax = -1, bx = 1, ca = "ringo", cb = "ringo") => [
   createFighter({ id: "a", char: ca, side: "a", x: ax }), createFighter({ id: "b", char: cb, side: "b", x: bx })];
+const near = (got, want, msg) => assert.ok(Math.abs(got - want) < 1e-9, `${msg ?? ""} got ${got}, want ${want}`);
 /** step `n` ticks from tick t0 (opp idle); returns the next tick */
-function run(a, b, t0, n, each) { let t = t0; for (let i = 0; i < n; i++, t++) { const r = stepFighter(a, b, t); stepFighter(b, a, t); each?.(r, t); } return t; }
+function run(a, b, t0, n, each) { let t = t0; for (let i = 0; i < n; i++, t++) { glide(a, b); const r = stepFighter(a, b, t); stepFighter(b, a, t); part(a, b); each?.(r, t); } return t; }
 
 test("createFighter sets the R2 fields", () => {
   const [a] = mk(-1, 1, "riot");
@@ -87,7 +89,7 @@ test("same-tick presses keep the higher priority regardless of order", () => {
     for (const bt of order) press(a, bt, 0, 0, 5);
     assert.equal(stepFighter(a, b, 5).started, "H");
   }
-  const [a, b] = mk(); press(a, "special", 0, 0, 5); press(a, "heavy", 0, 0, 5); assert.equal(stepFighter(a, b, 5).started, "SIG_PROJ");
+  const [a, b] = mk(); press(a, "special", 0, 0, 5); press(a, "heavy", 0, 0, 5); assert.equal(stepFighter(a, b, 5).started, "S_OWN");
   const [c, d] = mk(); press(c, "heavy", 0, 0, 5); press(c, "punch", 0, 0, 6); assert.equal(stepFighter(c, d, 6).started, "L1"); // later tick wins
 });
 
@@ -102,7 +104,7 @@ test("stick direction picks the move (facing-relative)", () => {
   const [a, b] = mk(); press(a, "heavy", 0, 1, 0); assert.equal(stepFighter(a, b, 0).started, "SWEEP");
   const [c, d] = mk(); press(c, "heavy", 0, -1, 0); assert.equal(stepFighter(c, d, 0).started, "UP");
   assert.equal(c.invuln, 6);
-  const [e, g] = mk(); press(e, "special", 1, 0, 0); assert.equal(stepFighter(e, g, 0).started, "RUSH");
+  const [e, g] = mk(); press(e, "special", 1, 0, 0); assert.equal(stepFighter(e, g, 0).started, "S_FWD");
 });
 
 test("double-flick forward dashes 1.5 m in 10 ticks; back-flick hops with invuln ticks 1–4", () => {
@@ -152,6 +154,103 @@ test("pushboxes never overlap and walls clamp at ±4.5", () => {
   assert.equal(d.x, STAGE_HALF);
 });
 
+/** `a` on the last tick of a jump, coming down at `ax` on `b` standing at `bx`; `m` = -1 the mirror picture; `swap` the lander is side b and is stepped second. */
+function landing(ax, bx, m = 1, swap = false) {
+  const [p, q] = mk(m * ax, m * bx), f = swap ? q : p, o = swap ? p : q;
+  Object.assign(f, { x: m * ax, from: m * (ax - 1), facing: m, state: "air", airT: JUMP.air - 1, y: 0.3, vx: 0 }); Object.assign(o, { x: m * bx, facing: -m });
+  const trail = [];
+  for (let t = 0; t < 8; t++) {
+    const was = [f.x, o.x];
+    glide(p, q); stepFighter(p, q, t); stepFighter(q, p, t); part(p, q);
+    assert.ok(Math.abs(f.x - was[0]) <= SEPARATE + 1e-9 && Math.abs(o.x - was[1]) <= SEPARATE + 1e-9, `one tick moved ${f.x - was[0]}, ${o.x - was[1]}`);
+    assert.ok(Math.abs(f.x) <= STAGE_HALF && Math.abs(o.x) <= STAGE_HALF);
+    trail.push([f.x * m, o.x * m]);
+  }
+  return trail;
+}
+
+test("landing on a standing body: the lander leaves over a few ticks, on the same side as before, the other stays", () => {
+  assert.equal(SEPARATE, 0.2);
+  // [lander, standing, where the lander ends]: on top, either side of the middle, both walls (also from the wall side of a body near it)
+  for (const [ax, bx, end] of [[0, 0, -0.6], [0.1, 0, 0.6], [-0.1, 0, -0.6], [4.5, 4.5, 3.9], [4.45, 4.4, 3.8], [4.4, 4.5, 3.9], [4.5, 4.0, 3.4], [-4.5, -4.5, -3.9], [-4.5, -4.0, -3.4]]) {
+    const at = `${ax} on ${bx}`, trail = landing(ax, bx);
+    for (const [i, [a, b]] of trail.entries()) {
+      assert.ok(Math.abs(b - bx) < 1e-9, `${at}: the standing body moved to ${b}`);
+      if (i >= Math.ceil(Math.abs(end - ax) / SEPARATE - 1e-9) - 1) assert.ok(Math.abs(a - end) < 1e-9, `${at}: tick ${i + 1} at ${a}, wanted ${end}`);
+    }
+    assert.ok(Math.ceil(Math.abs(end - ax) / SEPARATE - 1e-9) <= (Math.abs(end - ax) > PUSH_W + 0.1 ? 6 : 4), at); // 4 ticks; 6 when the lander came down between the other and the wall and crosses over
+    const dir = Math.sign(end - ax);
+    for (let i = 1; i < trail.length; i++) assert.ok((trail[i][0] - trail[i - 1][0]) * dir >= -1e-9, `${at}: turned back`);
+    for (const [m, swap] of [[-1, false], [1, true], [-1, true]]) {
+      const other = landing(ax, bx, m, swap);
+      trail.forEach(([a, b], i) => assert.ok(Math.abs(other[i][0] - a) < 1e-9 && Math.abs(other[i][1] - b) < 1e-9, `${at}: mirror ${m}, swapped ${swap}, tick ${i + 1}`));
+    }
+  }
+});
+
+test("bodies in each other with nobody landing (a launched body came down) each take half; a wall's share goes to the other", () => {
+  const [a, b] = mk(-0.1, 0.1);
+  part(a, b); assert.ok(Math.abs(a.x - -0.2) < 1e-9 && Math.abs(b.x - 0.2) < 1e-9, `${a.x} ${b.x}`);
+  run(a, b, 0, 3); assert.ok(Math.abs(b.x - a.x - PUSH_W) < 1e-9);
+  const [c, d] = mk(4.3, 4.5); run(c, d, 0, 4); assert.equal(d.x, STAGE_HALF); assert.ok(Math.abs(c.x - 3.9) < 1e-9);
+  const [e, f] = mk(0, 0); run(e, f, 0, 4); assert.ok(Math.abs(e.x + PUSH_W / 2) < 1e-9 && Math.abs(f.x - PUSH_W / 2) < 1e-9);
+});
+
+test("while coming apart a fighter cannot walk closer, and can still press", () => {
+  const [a, b] = mk(-0.05, 0.05); stick(a, 1, 0, 0); stick(b, -1, 0, 0);
+  press(a, "punch", 0, 0, 0);
+  glide(a, b); assert.equal(stepFighter(a, b, 0).started, "L1");
+  const gap = b.x - a.x; stepFighter(b, a, 0);
+  assert.ok(b.x - a.x >= gap - 1e-9, "walking in does not close the gap");
+});
+
+/** Both jump on the same tick: P from `px`, Q from `qx`, `pj` / `qj` the stick's sideways part; `seat` = which seat P has. Returns [P.x, Q.x] once they are apart. */
+function bothJump(px, qx, pj, qj, seat) {
+  const [a, b] = seat === "a" ? mk(px, qx) : mk(qx, px), p = seat === "a" ? a : b, q = seat === "a" ? b : a;
+  stick(p, pj, -1, 0); stick(q, qj, -1, 0);
+  let t = run(a, b, 0, 1); stick(p, 0, 0, t); stick(q, 0, 0, t);
+  let was = [p.x, q.x], landedAt = 0;
+  for (; t < 40; t++) {
+    run(a, b, t, 1);
+    if (!landedAt && p.state === "land") { landedAt = t; assert.equal(q.state, "land", "the same tick"); }
+    if (landedAt) assert.ok(Math.abs(p.x - was[0]) <= SEPARATE + 1e-9 && Math.abs(q.x - was[1]) <= SEPARATE + 1e-9, `one tick moved ${p.x - was[0]}, ${q.x - was[1]}`);
+    was = [p.x, q.x];
+  }
+  assert.ok(landedAt && Math.abs(p.x - q.x) >= PUSH_W - 1e-9);
+  return [p.x, q.x];
+}
+
+test("both land on the same tick: each takes half, the one at the wall stays there, and the seat makes no difference", () => {
+  const same = (got, want, at) => assert.ok(Math.abs(got[0] - want[0]) < 1e-9 && Math.abs(got[1] - want[1]) < 1e-9, `${at}: ${got}, wanted ${want}`);
+  for (const seat of ["a", "b"]) for (const m of [1, -1]) {
+    same(bothJump(m * 4.5, m * 2.9, 0, m, seat), [m * 4.5, m * 3.9], `cornered, seat ${seat}, mirror ${m}`);
+    same(bothJump(m * -1.6, m * 1.6, m, -m, seat), [m * -0.3, m * 0.3], `both forward, seat ${seat}, mirror ${m}`);
+  }
+});
+
+test("a gap one rounding step short of PUSH_W at a wall is no reason to pass through the other", () => {
+  const x = 3.9000000000000017;
+  const trail = landing(4.5, x);
+  assert.ok(trail.every(([a, b]) => a === 4.5 && b === x), `${trail.at(-1)}`);
+  const [a, b] = mk(x, 4.5); stick(b, -1, 0, 0); run(a, b, 0, 1);
+  assert.ok(b.x > 4.5 - 1e-9, `walking in: ${b.x}`);
+  const [c, d] = mk(-x, -4.5); stick(d, 1, 0, 0); run(c, d, 0, 1);
+  assert.ok(d.x < -4.5 + 1e-9, `mirrored: ${d.x}`);
+});
+
+test("a lander hit on the wall side while crossing out keeps its knockback", () => {
+  const [a, b] = mk(4.5, 4.0);
+  Object.assign(a, { state: "air", airT: JUMP.air - 1, y: 0.3, facing: -1 });
+  run(a, b, 0, 1); assert.ok(Math.abs(a.x - 4.3) < 1e-9, `crossing: ${a.x}`);
+  hurt(a, { stun: 20, knockback: 0.5 }); run(a, b, 1, 1);
+  assert.ok(a.x > 4.3 + 1e-9, `pushed back: ${a.x}`);
+});
+
+test("walking into a standing body stops at the pushbox, as before", () => {
+  const [a, b] = mk(-0.7, 0); stick(a, 1, 0, 0); run(a, b, 0, 30);
+  assert.equal(b.x, 0); assert.ok(Math.abs(a.x - -PUSH_W) < 1e-9);
+});
+
 test("MAX_GAP stops walking apart at 5.0 m", () => {
   const [a, b] = mk(-2.5, 2.5); stick(a, -1, 0, 0); stick(b, 1, 0, 0);
   run(a, b, 0, 90); assert.ok(b.x - a.x <= MAX_GAP + 1e-9); assert.ok(b.x - a.x >= MAX_GAP - 1e-9);
@@ -190,15 +289,61 @@ test("no move starts in hitstun/blockstun/knockdown; knockdown lasts 20 then get
   assert.equal(inv[gi - 1 + GETUP_TICKS], false);
 });
 
-test("hurt: launch is airborne hitstun that lands into knockdown; knockback reports the wall", () => {
+test("hurt: launch is airborne hitstun that lands into knockdown; knockback glides and stops at the stage edge", () => {
   const [a, b] = mk(0, 1);
   hurt(a, { launch: true }); assert.ok(a.y > 0);
-  let t = 0; while (a.state === "hitstun" && t < 60) { stepFighter(a, b, t++); }
+  let t = 0; while (a.state === "hitstun" && t < 60) { glide(a, b); stepFighter(a, b, t++); }
   assert.equal(a.state, "knockdown"); assert.equal(a.y, 0); assert.ok(t > 8 && t < 25);
   const [c] = mk(3.9, 1); c.facing = 1; // pushed back = -x... knockback away from opp (opp at +x -> push -x)
-  const r1 = hurt(c, { stun: 5, knockback: 0.9 }); assert.equal(r1.wall, false); assert.ok(Math.abs(c.x - 3.0) < 1e-9);
-  const [e] = mk(-4.2, 1); const r2 = hurt(e, { stun: 5, knockback: 0.9 }); assert.equal(r2.wall, true); assert.equal(e.x, -STAGE_HALF);
-  const [f] = mk(0, 1); hurt(f, { stun: 3, knockback: 0.5, dir: 1 }); assert.equal(f.x, 0.5);
+  hurt(c, { stun: 20, knockback: 0.9 }); assert.equal(c.x, 3.9, "nothing moves on the hit");
+  run(c, d0(c), 0, 6); assert.ok(Math.abs(c.x - 3.0) < 1e-9);
+  const [e] = mk(-4.2, 0); hurt(e, { stun: 20, knockback: 0.9 }); run(e, d0(e), 0, 6); assert.equal(e.x, -STAGE_HALF);
+  const [f] = mk(0, 1); hurt(f, { stun: 8, knockback: 0.5, dir: -1 }); run(f, d0(f), 0, 6); assert.ok(Math.abs(f.x + 0.5) < 1e-9);
+});
+
+/** a far-off opponent that never gets in the way of `f`'s glide */
+const d0 = (f) => createFighter({ id: "far", char: "ringo", side: "b", x: f.x > 0 ? f.x - 3 : f.x + 3 });
+
+test("a push glides over six ticks, fast first, then stops", () => {
+  assert.deepEqual(PUSH_CURVE, [0.30, 0.24, 0.18, 0.13, 0.09, 0.06]);
+  assert.deepEqual(BLOCK_CURVE, [0.5, 0.3, 0.2]);
+  const [a, b] = mk(0, -3);
+  startPush(a, 1);
+  const xs = []; run(a, b, 0, 7, () => xs.push(Math.round(a.x * 1000) / 1000));
+  assert.deepEqual(xs, [0.3, 0.54, 0.72, 0.85, 0.94, 1, 1]);
+  assert.equal(a.push, null);
+});
+
+test("a glide stops at the pushbox and at MAX_GAP, like walking", () => {
+  const [a, b] = mk(-1, 0); startPush(a, 1); run(a, b, 0, 6); assert.ok(Math.abs(a.x - -PUSH_W) < 1e-9);
+  const [c, d] = mk(-2.5, 2.3); startPush(c, -1); run(c, d, 0, 6); assert.ok(Math.abs(d.x - c.x - MAX_GAP) < 1e-9);
+});
+
+test("atWall comes from where the body ended: held back by MAX_GAP short of the edge is no wall", () => {
+  const [a, b] = mk(4.3, -0.562); startPush(a, 1); glide(a, b);
+  assert.ok(Math.abs(a.x - 4.438) < 1e-9, `${a.x}`); assert.equal(a.atWall, false);
+});
+
+test("two glides on one tick do not depend on the order: swapped and mirrored, same result", () => {
+  // [x of a, push of a, x of b, push of b]: apart at MAX_GAP, into each other, one following the other, at a wall
+  for (const [ax, ad, bx, bd] of [[-2.4, -1, 2.4, 1], [-0.4, 1, 0.4, -1], [-0.5, 1.5, 0.5, 0.15], [3.7, 1, 4.4, 1], [-2.5, -1, 2.3, 0.15]]) {
+    const [a, b] = mk(ax, bx), [c, d] = mk(ax, bx), [e, f] = mk(-ax, -bx);
+    for (const [p, q] of [[a, ad], [b, bd], [c, ad], [d, bd]]) startPush(p, q);
+    startPush(e, -ad); startPush(f, -bd);
+    for (let i = 0; i < 6; i++) {
+      glide(a, b); glide(d, c); glide(e, f);
+      const at = `${[ax, ad, bx, bd]} tick ${i + 1}`;
+      assert.deepEqual([c.x, d.x, c.atWall, d.atWall], [a.x, b.x, a.atWall, b.atWall], `swapped, ${at}`);
+      assert.ok(Math.abs(e.x + a.x) < 1e-9 && Math.abs(f.x + b.x) < 1e-9, `mirrored, ${at}`);
+      assert.ok(b.x - a.x >= PUSH_W - 1e-9 && b.x - a.x <= MAX_GAP + 1e-9, `gap ${b.x - a.x}, ${at}`);
+      assert.ok(Math.abs(a.x) <= STAGE_HALF && Math.abs(b.x) <= STAGE_HALF, at);
+    }
+  }
+});
+
+test("a launched body that lands stops gliding", () => {
+  const [a, b] = mk(0, 2); hurt(a, { stun: 5, knockback: 1 }); a.y = 0.02;
+  run(a, b, 0, 1); assert.equal(a.state, "knockdown"); assert.equal(a.push, null);
 });
 
 test("shove edge: BLOCK held, in blockstun, stick moves to toward", () => {
@@ -214,7 +359,7 @@ test("walk: toward faster than back, scaled by animal; rush travels 1.8 m", () =
   assert.ok(Math.abs(a.x - (-2 + 1.4 * 0.9 / 30)) < 1e-9);
   const [c, d] = mk(-2, 2, "ringo"); stick(c, -1, 0, 0); stepFighter(c, d, 0);
   assert.ok(Math.abs(c.x - (-2 - 1.1 / 30)) < 1e-9);
-  const [e, g] = mk(-3, 3); startMove(e, "RUSH"); run(e, g, 1, 13); assert.ok(Math.abs(e.x - (-3 + 1.8)) < 1e-9);
+  const [e, g] = mk(-3, 3); startMove(e, "S_FWD"); run(e, g, 1, 13); assert.ok(Math.abs(e.x - (-3 + 1.8)) < 1e-9);
 });
 
 test("tables are untouched by the machine", () => { assert.equal(MOVES.L1.startup, 3); });
@@ -227,9 +372,9 @@ test("up flick then HEAVY within prejump → UP, never airborne", () => {
   assert.equal(air, false); assert.equal(a.state, "idle");
 });
 
-test("up flick then SPECIAL within prejump → RISING", () => {
+test("up flick then SPECIAL within prejump → S_UP", () => {
   const [a, b] = mk(-2, 2); stick(a, 0, -1, 0); stepFighter(a, b, 0);
-  press(a, "special", 0, 0, 1); assert.equal(stepFighter(a, b, 1).started, "RISING");
+  press(a, "special", 0, 0, 1); assert.equal(stepFighter(a, b, 1).started, "S_UP");
 });
 
 test("up flick then PUNCH within prejump → jump, then AIR_P when pressed again in the air", () => {
@@ -259,7 +404,6 @@ test("NaN / Infinity stick and press leave the fighter idle", () => {
 });
 
 // ---- R36: strings and cancels start at once inside the window (true combos) ----
-import { resolve } from "../hit.js";
 /** a mashes `buttons` (one press per tick, in order, then PUNCH), b stands idle (or blocks); the hits as { tick, move, combo, bState } */
 function brawl(buttons, { block = false, gap = 0.9 } = {}) {
   const [a, b] = mk(0, gap, "ringo", "ringo"); b.block = block; b.blockAt = 1e9;
@@ -297,7 +441,7 @@ test("R36: L, L then HEAVY is a true combo too (and L, L then SPECIAL cancels th
     }
     return { ids, hits }; };
   const h = press2("heavy"); assert.deepEqual(h.ids.slice(0, 3), ["L1", "L2", "H"]); assert.deepEqual(h.hits.slice(0, 3).map((x) => [x[0], x[1], x[2]]), [["L1", 1, "hitstun"], ["L2", 2, "hitstun"], ["H", 3, "hitstun"]]);
-  const s = press2("special", "snaps"); assert.deepEqual(s.ids.slice(0, 3), ["L1", "L2", "SIG_SPIN"]); assert.ok(s.hits.length >= 3 && s.hits[2][1] >= 3, JSON.stringify(s));
+  const s = press2("special", "snaps"); assert.deepEqual(s.ids.slice(0, 3), ["L1", "L2", "S_OWN"]); assert.ok(s.hits.length >= 3 && s.hits[2][1] >= 3, JSON.stringify(s));
 });
 
 test("R36: a whiffed L1 does not chain: PUNCH after it restarts at L1", () => {
@@ -338,7 +482,7 @@ test("R37: a blocked L3 is punished: a HEAVY pressed in blockstun fires on the f
   }
 });
 
-test("a cancel into UP / RISING keeps the move's invulnerable window: no extra invulnerable ticks past it", () => {
+test("a cancel into UP / S_UP keeps the move's invulnerable window: no extra invulnerable ticks past it", () => {
   /** last mt with invuln > 0 (on the state after the tick) for `btn` + dir "u": fresh, or cancelled out of a connected L1 */
   const lastInv = (btn, cancel) => {
     const [a, b] = mk(0, 0.9, "ringo", "ringo");
@@ -352,7 +496,7 @@ test("a cancel into UP / RISING keeps the move's invulnerable window: no extra i
     }
     return { id, last };
   };
-  for (const [btn, want] of [["heavy", "UP"], ["special", "RISING"]]) {
+  for (const [btn, want] of [["heavy", "UP"], ["special", "S_UP"]]) {
     const fresh = lastInv(btn, false), cut = lastInv(btn, true);
     assert.equal(fresh.id, want); assert.equal(cut.id, want, `${btn}: cancelled into ${want}`);
     assert.equal(fresh.last, MOVES[want].invuln[1] - 1, `${want}: invulnerable through mt ${MOVES[want].invuln[1] - 1}`);
@@ -369,4 +513,106 @@ test("BLOCK + PUNCH in the air is AIR_P (the press is not lost)", () => {
   assert.equal(a.buf?.button, "grab");
   assert.equal(stepFighter(a, b, t).started, "AIR_P");
   assert.equal(a.move, "AIR_P");
+});
+
+/** a jumps (stick up at tick 0: three ticks of prejump, then the air); steps 1..n-1 done. A press before step 4 is one on the first air tick. */
+function jumpTo(n, ax = -2, bx = 2, ca = "ringo") {
+  const [a, b] = mk(ax, bx, ca); stick(a, 0, -1, 0); run(a, b, 0, 1); stick(a, 0, 0, 1); run(a, b, 1, n - 1);
+  return [a, b];
+}
+
+test("SPECIAL in prejump or on air ticks 1, 2, 3 starts S_UP; on air tick 4 nothing starts", () => {
+  assert.equal(AIR_UP_TICKS, 3);
+  for (let n = 1; n <= 7; n++) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) {
+    const [a, b] = jumpTo(n);
+    assert.equal(a.state, n <= 3 ? "prejump" : "air", `before step ${n}`);
+    press(a, "special", dx, dy, n);
+    assert.equal(stepFighter(a, b, n).started, n <= 6 ? "S_UP" : undefined, `step ${n}`);
+    if (n === 7) assert.equal(a.state, "air");
+  }
+});
+
+test("HEAVY on air tick 1 is still the air kick", () => {
+  const [a, b] = jumpTo(4); press(a, "heavy", 0, 0, 4);
+  assert.equal(stepFighter(a, b, 4).started, "AIR_K");
+});
+
+test("S_UP from the air in a corner or beside the opponent: falls evenly to the floor by the first active tick, stays on stage, ends idle", () => {
+  for (const c of ["ringo", "silk", "snaps"]) for (const [ax, gap] of [[4.4, 0.61], [-4.4, -0.61], [3.89, -0.61], [0, 0.61], [4.4, 0.3], [-4.4, -0.3], [4.45, -0.02]]) {
+    const [a, b] = jumpTo(6, -2, 2, c), label = `${c} x ${ax}, gap ${gap}`;
+    a.x = ax; b.x = ax - gap; a.vx = gap > 0 ? -0.1 : 0.1;
+    press(a, "special", 0, 0, 6);
+    const y0 = a.y; assert.ok(y0 > 0.3, `${label}: he is up, ${y0}`);
+    const ys = [], m = movesOf(c).S_UP; let firstActive = -1, k = 0;
+    const each = (r) => {
+      k++; if (r.active && firstActive < 0) firstActive = k;
+      if (k <= m.startup + 1) ys.push(a.y);
+      assert.ok(Math.abs(a.x) <= STAGE_HALF + 1e-9 && Math.abs(b.x) <= STAGE_HALF + 1e-9, `${label}: on stage, ${a.x} ${b.x}`);
+    };
+    run(a, b, 6, m.startup + m.active + m.recovery + 1, each);
+    assert.equal(firstActive, m.startup + 1, `${label}: the step of the first active tick`);
+    ys.forEach((y, i) => assert.ok(Math.abs(y - y0 * (1 - i / m.startup)) < 1e-9, `${label}: height ${y} on tick ${i}`));
+    assert.equal(a.y, 0, label); assert.equal(a.state, "idle", label);
+    assert.ok(Math.abs(a.x - b.x) >= PUSH_W - 1e-9, `${label}: apart, ${a.x} ${b.x}`);
+    if (Math.abs(gap) > PUSH_W) near(a.x, ax, `${label}: straight down`);
+  }
+});
+
+test("a hit on the way down ends the drop: he falls like anyone hit in the air", () => {
+  const [a, b] = jumpTo(6); press(a, "special", 0, 0, 6); run(a, b, 6, 2);
+  hurt(a, { knockdown: true, knockback: 0.5 }); const y = a.y; assert.ok(y > 0);
+  run(a, b, 8, 1); assert.ok(a.y > y - 0.2 && a.state === "hitstun");
+  run(a, b, 9, 30); assert.equal(a.y, 0); assert.notEqual(a.state, "hitstun");
+});
+
+test("landing on a body at a wall: both face the side he will end on, so an attack buffered right after landing does not miss", () => {
+  for (const wall of [1, -1]) for (const seat of ["a", "b"]) for (const [button, block] of [["punch", false], ["heavy", false], ["punch", true]]) for (const late of [1, 2]) {
+    const [p, q] = mk();
+    const [lander, body] = seat === "a" ? [p, q] : [q, p], label = `${seat} ${block ? "grab" : button} at ${late}, wall ${wall}`;
+    body.x = 4.0 * wall; lander.x = 4.5 * wall; lander.state = "air"; lander.airT = JUMP.air - 1; lander.y = 0.3; lander.facing = wall;
+    const events = [];
+    const step = (t) => { glide(p, q); stepFighter(p, q, t); stepFighter(q, p, t); part(p, q); events.push(...resolve(p, q, t)); };
+    step(0);
+    assert.equal(lander.state, "land", label); assert.equal(lander.aside, -wall, `${label}: he leaves to the open side`);
+    if (block) { setBlock(lander, true, 1); setBlock(body, true, 1); } // BLOCK + PUNCH is the grab; a blocker is grabbed
+    for (let t = 1; t <= 20; t++) {
+      if (t === late) press(lander, button, 0, 0, t);
+      step(t);
+      if (t === 2) assert.deepEqual([lander.facing, body.facing], [wall, -wall], label);
+    }
+    const mine = events.filter((e) => e.by === lander.id).map((e) => e.type);
+    assert.ok(mine.includes(block ? "grab" : "hit"), `${label}: ${JSON.stringify(mine)}`);
+  }
+});
+
+test("landing on a body at a wall: the one on the ground hits the lander too", () => {
+  for (const wall of [1, -1]) for (const button of ["punch", "heavy"]) {
+    const [a, b] = mk(4.5 * wall, 4.0 * wall);
+    a.state = "air"; a.airT = JUMP.air - 1; a.y = 0.3;
+    const events = [];
+    for (let t = 0; t <= 20; t++) { if (t === 1) press(b, button, 0, 0, t); glide(a, b); stepFighter(a, b, t); stepFighter(b, a, t); part(a, b); events.push(...resolve(a, b, t)); }
+    assert.ok(events.some((e) => e.by === "b" && e.type === "hit"), `${button}, wall ${wall}: ${JSON.stringify(events)}`);
+  }
+});
+
+/** both fighters stepped and resolved for `n` ticks from t0; the events */
+function fight(a, b, t0, n) { const out = []; run(a, b, t0, n, (_r, t) => out.push(...resolve(a, b, t))); return out; }
+
+test("S_UP started from the air hits the opponent", () => {
+  for (const c of ["ringo", "snaps"]) {
+    const [a, b] = jumpTo(6, -0.5, 0.5, c);
+    press(a, "special", 0, 0, 6);
+    const ev = fight(a, b, 6, 20);
+    assert.deepEqual(ev.filter((e) => e.type === "hit").map((e) => [e.by, e.on, e.move]), [["a", "b", "S_UP"]], c);
+  }
+});
+
+test("S_UP pressed by both at once: the same outcome for both", () => {
+  for (const c of ["ringo", "snaps"]) {
+    const [a, b] = mk(-0.5, 0.5, c, c);
+    press(a, "special", 0, -1, 0); press(b, "special", 0, -1, 0);
+    const ev = fight(a, b, 0, 60);
+    assert.equal(a.hpNow - b.hpNow, 0, c); assert.equal(a.state, b.state, c); near(a.x, -b.x, c);
+    for (const by of ["a", "b"]) assert.equal(ev.filter((e) => e.type === "hit" && e.by === by).length, 1, `${c} ${by}`);
+  }
 });

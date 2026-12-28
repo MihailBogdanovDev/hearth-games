@@ -1,7 +1,7 @@
 // Unit tests for the event → sound-recipe mapping (screen/sfx.js). Synthesis itself runs in the browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { soundsFor, MAX_VOL } from "../screen/sfx.js";
+import { soundsFor, MAX_VOL, createSfx } from "../screen/sfx.js";
 
 const vols = (list) => list.map((v) => v.vol);
 
@@ -117,4 +117,18 @@ test("siuu player: no AudioContext = onEnd once, immediately; with one it plays 
     await new Promise((r) => setTimeout(r, 5));
     assert.equal(bad, 1, "undecodable audio frees the caller");
   } finally { delete globalThis.__hearthAudio; }
+});
+
+test("play() does not wake a suspended context while muted (the shell's Off), and does otherwise", () => {
+  const g = /** @type {any} */ (globalThis);
+  let resumed = 0;
+  g.__hearthAudio = { state: "suspended", resume: () => { resumed++; return Promise.resolve(); } };
+  try {
+    g.__hearthMuted = true;
+    createSfx().play({ t: "kick", power: 900 });
+    assert.equal(resumed, 0);
+    delete g.__hearthMuted;
+    createSfx().play({ t: "kick", power: 900 });
+    assert.equal(resumed, 1);
+  } finally { delete g.__hearthAudio; delete g.__hearthMuted; }
 });

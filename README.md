@@ -1,6 +1,12 @@
-# 🔥 Hearth
+# 🌃 Back Alley Arcade
 
 **Couch party games where every phone is the controller.**
+
+### ▶️ Play now: [backalleyarcade.com](https://backalleyarcade.com)
+
+Open it on a laptop or TV, press **Start a room**, and join with your phones. Nothing to install.
+
+<img src="media/lobby.jpg" width="100%" alt="The lobby: a 3D back alley with an arcade, the room code on its sign">
 
 No console, no gamepads. Your computer is the big screen (plug it into the TV if you like), and your
 friends scan a QR code with their phones. Their phone becomes the controller: no app to install, up to
@@ -12,8 +18,8 @@ friends scan a QR code with their phones. Their phone becomes the controller: no
 <img src="media/bonk-brawl.jpg" width="32%" alt="Bonk Brawl: arcade fighter">
 </p>
 
-> **Work in progress.** It's playable and fun, but rough in places: the phone controller, the sounds and
-> some game modes still need work. Bugs and ideas are very welcome, see [Feedback](#feedback).
+> **Heavy work in progress.** Everything here is still being built and changes often. It's playable and fun,
+> but expect rough edges, bugs and unfinished parts. Bugs and ideas are very welcome, see [Feedback](#feedback).
 
 ## The games
 
@@ -22,20 +28,26 @@ friends scan a QR code with their phones. Their phone becomes the controller: no
 | ⚽ **Couch Cup** | 3v3 street football in a neon cage. Dribble, pass, shoot, slide tackle, do tricks, with live commentary | 2–4, bots fill the teams |
 | 🏎️ **Sofa Speedway** | Kart racing on 4 tracks with drifts, boost pads, ramps and item boxes | 1–8, bots fill the grid |
 | 🥊 **Bonk Brawl** | Arcade fighter. Punch, heavy, special and ult moves, combos, a super with a cinematic, Duel bracket or 2v2 Tag | 1–8, bots as opponents |
+| 🚧 **Wrong Turn** | A race with forks: pick your road, while last place secretly traps one. A first rough version | 2–8, bots can join |
 
 Every game has the same cast of six: Snaps the crocodile, Dart the frog, Riot the hyena, Ringo the
 monkey, Silk the snake and Christy the weasel.
 
 <img src="media/cast.jpg" width="60%" alt="The cast: Snaps, Dart, Riot, Ringo, Silk and Christy">
 
-## What you need
+## Run it yourself
+
+You don't need this to play, the [website](https://backalleyarcade.com) is enough. It's for playing without
+internet, or for changing the games.
+
+### What you need
 
 - **A computer** (Mac, Windows or Linux) to be the big screen.
 - **[Node.js](https://nodejs.org) 22 or newer** installed on it (the free "LTS" download is fine).
 - **Phones** with any modern browser, on the **same Wi-Fi** as the computer. For friends in other
   places, see [Play online](#play-online).
 
-## Install (once)
+### Install (once)
 
 1. Download this repo: the green **Code** button → **Download ZIP**, then unzip it. Or with git:
    `git clone https://github.com/MihailBogdanovDev/hearth-games.git`
@@ -48,7 +60,7 @@ monkey, Silk the snake and Christy the weasel.
    On a Mac, don't put the folder in Desktop, Documents or Downloads: macOS can block the game from
    reading its files there. Your home folder is fine.
 
-## Play
+### Play
 
 1. Start it:
 
@@ -74,15 +86,17 @@ Each phone shows a stick on the left and buttons on the right. They change per g
 |---|---|---|
 | Couch Cup | Run | **Pass** · **Shoot** (hold for power) · **Tackle** · **Trick** · **Switch** player |
 | Sofa Speedway | Steer | **Drift** (hold for a mini-turbo) · **Item** · **Brake** · **Cam** |
+| Wrong Turn | Steer, and pick a road at each fork | **Drift** · **Brake** · **Trap ◀ / ▶** when you're last |
 | Bonk Brawl | Move, flick to dash or jump | **Punch** · **Heavy** · **Special** · **Ult** · hold **Block** |
 
 ## Play online
 
-Friends don't have to be in the same room. On the big screen, press **🌍 Play online**. It shows a link,
+Friends don't have to be in the same room. On the website every room is online already: send them the room's
+link or code. If you run it yourself, on the big screen press **🌍 Play online**. It shows a link,
 a QR code and a code. Send them to your friends, and they join from their phones like everyone else.
 
-Remote friends can't see your TV, so share your screen with them (Discord, Zoom, and so on) or play
-over a video call. Players who aren't in the room have a little more input lag.
+Remote friends can't see your TV: send them the **watch link** from the lobby, to open on a computer while
+their phone is the controller. Players who aren't in the room have a little more input lag.
 
 ## Troubleshooting
 
@@ -100,7 +114,7 @@ game semi-regularly.
 
 ## How it was made
 
-Hearth was **vibe coded**: built with AI coding agents (Claude Opus plans and reviews, Claude Sonnet
+Back Alley Arcade (it was called Hearth at first) was **vibe coded**: built with AI coding agents (Claude Opus plans and reviews, Claude Sonnet
 agents write the code) while I play-tested and made the calls. It started because our PlayStation broke.
 The characters are built by Blender scripts that Claude wrote.
 

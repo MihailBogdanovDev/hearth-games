@@ -7,8 +7,11 @@
 import { THREE } from "./three.js";
 import { CLIPS_NEEDED } from "./anim3d.js";
 import { sideCam, ultCam } from "./cam3d.js";
+import { sceneCam } from "./scenes.js";
 import { createArena } from "./arena3d.js";
 import { createActors, CHARS } from "./actors3d.js";
+import { loadSkin } from "./crew-pick.js";
+import { releaseShared } from "./release.js";
 
 export const loadingFailedMessage = "3D not available on this device";
 /** The Comic look is the default; ?look=plain turns it off. @param {string} search location.search @returns {"comic" | "plain"} */
@@ -18,13 +21,15 @@ export const lookOf = (search) => (new URLSearchParams(search).get("look") === "
 const MAX_RATIO = 2;
 
 /** Load the cast and the clips: six skins, anims.glb + poses.glb (+ celebrate.glb, optional), clips.json; the additive clips made additive; show.glb joins later (`loadShow`).
- * @param {string} base folder URL of assets/ (crew3d/ is inside it) */
-export async function loadCrew(base) {
+ * @param {string} base folder URL of assets/ (crew3d/ is inside it) @param {"v1" | "v2"} [crew] the skins (crew-pick.js) */
+export async function loadCrew(base, crew = "v1") {
   const loader = new THREE.GLTFLoader();
   const get = (/** @type {string} */ f) => loader.loadAsync(new URL(f, base).href);
   const celebrate = get("crew3d/celebrate.glb").catch((/** @type {any} */ err) => { console.warn("bonk brawl: celebrate.glb failed to load.", err instanceof Error ? err.message : err); return null; });
   const metaP = fetch(new URL("clips.json", base).href).then((r) => { if (!r.ok) throw new Error(`clips.json ${r.status}`); return r.json(); });
-  const [anims, poses, cel, meta, ...list] = await Promise.all([get("anims.glb"), get("poses.glb"), celebrate, metaP, ...CHARS.map((c) => get(`crew3d/${c}_skin.glb`))]);
+  /** @type {Set<string>} the characters whose v2 skin really loaded (a failed one falls back to v1 and stays out) */ const v2 = new Set();
+  const skin = (/** @type {string} */ c) => loadSkin((path) => get(path).then((/** @type {any} */ g) => (path.startsWith("crew3d_v2/") && v2.add(c), g)), c, crew);
+  const [anims, poses, cel, meta, ...list] = await Promise.all([get("anims.glb"), get("poses.glb"), celebrate, metaP, ...CHARS.map(skin)]);
   const skins = /** @type {Record<string, any>} */ (Object.fromEntries(CHARS.map((c, i) => [c, list[i]])));
   /** @type {Record<string, any>} */ const clips = {};
   const addClips = (/** @type {any[]} */ cs) => {
@@ -35,7 +40,7 @@ export async function loadCrew(base) {
   addClips([...anims.animations, ...poses.animations, ...(cel ? cel.animations : [])]);
   const missing = CLIPS_NEEDED.filter((n) => !clips[n] && !/^FT_(Win|Lose|Taunt|Flex)$/.test(n)); // those are in show.glb (loadShow)
   if (missing.length) throw new Error(`bonk brawl: clips missing from anims.glb / poses.glb: ${missing.join(", ")}`);
-  return { skins, clips, meta, loadShow: () => get("show.glb").then((/** @type {any} */ s) => addClips(s.animations)).catch((/** @type {any} */ err) => console.warn("bonk brawl: show.glb failed to load.", err instanceof Error ? err.message : err)) };
+  return { skins, clips, meta, v2, loadShow: () => get("show.glb").then((/** @type {any} */ s) => addClips(s.animations)).catch((/** @type {any} */ err) => console.warn("bonk brawl: show.glb failed to load.", err instanceof Error ? err.message : err)) };
 }
 
 /** Free a loaded skin: geometries, materials and the textures they hold. @param {any} gltf */
@@ -51,7 +56,7 @@ export function disposeGltf(gltf) {
 
 /**
  * @param {HTMLElement} root the screen's mount element; the WebGL canvas goes underneath its other children
- * @param {{ base: string, onLost?: () => void, comic?: boolean }} opts base: URL of games/fight/assets/; comic: the Comic look (index.js passes true unless ?look=plain)
+ * @param {{ base: string, onLost?: () => void, comic?: boolean, crew?: "v1" | "v2" }} opts base: URL of games/fight/assets/; comic: the Comic look (index.js passes true unless ?look=plain); crew: the skins (v2 unless ?crew=v1)
  */
 export async function createNeon3d(root, opts) {
   const canvas = document.createElement("canvas");
@@ -63,10 +68,10 @@ export async function createNeon3d(root, opts) {
   try { return await build(root, opts, canvas, renderer, comicMod); } catch (err) { try { renderer.dispose(); } catch { /* nothing more to free */ } throw err; } // any failure while building frees the renderer
 }
 
-/** @param {HTMLElement} root @param {{ base: string, onLost?: () => void, comic?: boolean }} opts @param {HTMLCanvasElement} canvas @param {any} renderer @param {typeof import("./comic.js") | null} comicMod */
+/** @param {HTMLElement} root @param {{ base: string, onLost?: () => void, comic?: boolean, crew?: "v1" | "v2" }} opts @param {HTMLCanvasElement} canvas @param {any} renderer @param {typeof import("./comic.js") | null} comicMod */
 async function build(root, opts, canvas, renderer, comicMod) {
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
-  const assets = await loadCrew(opts.base);
+  const assets = await loadCrew(opts.base, opts.crew);
   if (renderer.info) renderer.info.autoReset = false; // the Comic look renders several passes a frame: count them all (reset at the top of frame())
   if (root.firstChild && root.insertBefore) root.insertBefore(canvas, root.firstChild); else root.appendChild(canvas);
   assets.loadShow(); // win, lose, taunts: lazily, the match starts without them
@@ -76,13 +81,13 @@ async function build(root, opts, canvas, renderer, comicMod) {
   const comic = comicMod ? comicMod.createComic({ renderer }) : null;
   const arena = createArena(scene, { comic: !!comic });
   const actors = createActors({ scene, assets });
-  let W = 1, H = 1, aspect = 16 / 9, ratio = Math.min(MAX_RATIO, globalThis.devicePixelRatio || 1), lost = false, hidden = false, warmedKey = "", primePending = false, shown = false;
+  let W = 1, H = 1, aspect = 16 / 9, ratio = Math.min(MAX_RATIO, globalThis.devicePixelRatio || 1), lost = false, closed = false, hidden = false, warmedKey = "", primePending = false, shown = false;
   /** @type {import("./cam3d.js").Shot | null} */ let rig = null;
   /** @type {{ springMs: number, fps: number, ratio: number, frames: number, ms: number, lowered: number, draws: number, arenaDraws: number, cast: Record<string, any>, actors: Map<string, any>, comic?: any, comicApi?: any }} */
   const stats = { springMs: 0, fps: 0, ratio, frames: 0, ms: 0, lowered: 0, draws: 0, arenaDraws: arena.draws, cast: {}, actors: actors.actors };
   if (comic) { stats.comic = comic.stats; stats.comicApi = comic; }
   /** @type {any} */ (globalThis).__brawl3d = stats; // diagnostics only (fps, pixel ratio, what each fighter plays); tests and the headless check read it
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); });
+  canvas.addEventListener("webglcontextlost", (e) => { if (closed) return; e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); }); // closed: dispose() dropped the context itself
 
   /** Plain look, once (the first frame with fighters): three bakes a program per material variant on its first draw, so draw everything once, hidden or off screen included. */
   function primePlain() {
@@ -112,13 +117,13 @@ async function build(root, opts, canvas, renderer, comicMod) {
     onEvent(e) { actors.onEvent(e); },
     /** Draw one frame. `st` the broadcast state (live, or an old one during the KO replay); `animDt` the animation clock (slow in a replay); `zoom` 0..1 the zoom-punch toward `at`
      * (the KO); `cine` the ult cinematic runs: the victim holds the hit pose (anim3d); `ult` { t, att, def } puts the scripted ult shot (cam3d ultCam) on the camera and plays the attacker's finisher at t;
-     * `shake` fighter id -> metres of hit-stop shake; `cheer` 0..1 the crowd; `show` fighter id -> show clip.
-     * @param {{ st: any, dt: number, animDt?: number, clock: number, snap?: boolean, zoom?: number, at?: { x: number, y?: number }, cine?: boolean, ult?: { t: number, att: { x: number, y?: number }, def: { x: number, y?: number } } | null, shake?: Record<string, number>, cheer?: number, show?: Record<string, string> }} f */
+     * `shake` fighter id -> metres of hit-stop shake; `newest` the state poses are chosen from when `st` has its bodies elsewhere; `cheer` 0..1 the crowd; `show` fighter id -> show clip.
+     * @param {{ st: any, newest?: any, dt: number, animDt?: number, clock: number, snap?: boolean, back?: boolean, zoom?: number, at?: { x: number, y?: number }, cine?: boolean, ult?: { t: number, att: { x: number, y?: number }, def: { x: number, y?: number } } | null, shake?: Record<string, number>, cheer?: number, show?: Record<string, string> }} f */
     frame(f) {
       if (lost || hidden) return;
       if (renderer.info && renderer.info.reset) renderer.info.reset();
       const st = f.st, fs = st.fighters || [];
-      actors.sync(st, { dt: f.dt, animDt: f.animDt, snap: f.snap, show: f.show, cine: f.cine, cineT: f.ult ? f.ult.t : undefined, shake: f.shake });
+      actors.sync(st, { newest: f.newest, dt: f.dt, animDt: f.animDt, snap: f.snap, back: f.back, show: f.show, cine: f.cine, cineT: f.ult ? f.ult.t : undefined, shake: f.shake });
       stats.cast = actors.diag();
       stats.springMs += (actors.springMs() - stats.springMs) * 0.05;
       arena.update(f.dt, { cheer: f.cheer, clock: f.clock });
@@ -127,7 +132,7 @@ async function build(root, opts, canvas, renderer, comicMod) {
       const live = fs.filter((/** @type {any} */ x) => x.active !== false);
       const pa = live.find((/** @type {any} */ x) => x.side === "a") ?? live[0], pb = live.find((/** @type {any} */ x) => x.side === "b") ?? live[1];
       const a = pa ? { x: pa.x, y: pa.y } : { x: -1.5, y: 0 }, b = pb ? { x: pb.x, y: pb.y } : { x: 1.5, y: 0 };
-      const goal = f.ult ? ultCam(f.ult.t, f.ult.att, f.ult.def) : sideCam(a, b, { aspect, zoom: f.zoom ?? 0, at: f.at });
+      const goal = f.ult ? sceneCam(live.find((/** @type {any} */ x) => x.state === "ult")?.char ?? "", f.ult.t, f.ult.att, f.ult.def, aspect) ?? ultCam(f.ult.t, f.ult.att, f.ult.def) : sideCam(a, b, { aspect, zoom: f.zoom ?? 0, at: f.at });
       if (!rig || f.snap || f.ult) rig = goal; // a cut (replay, the ult shot, first frame): no easing
       else { const k = 1 - Math.exp(-f.dt * 5), L = (/** @type {number} */ p, /** @type {number} */ q) => p + (q - p) * k; rig = { pos: { x: L(rig.pos.x, goal.pos.x), y: L(rig.pos.y, goal.pos.y), z: L(rig.pos.z, goal.pos.z) }, target: { x: L(rig.target.x, goal.target.x), y: L(rig.target.y, goal.target.y), z: L(rig.target.z, goal.target.z) }, fov: L(rig.fov, goal.fov) }; }
       camera.position.set(rig.pos.x, rig.pos.y, rig.pos.z);
@@ -161,6 +166,9 @@ async function build(root, opts, canvas, renderer, comicMod) {
       return v.z > 1 ? null : { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
     },
     dispose() {
+      closed = true;
+      if (/** @type {any} */ (globalThis).__brawl3d === stats) /** @type {any} */ (globalThis).__brawl3d = undefined; // it reaches the whole match
+      releaseShared(renderer, [scene]);
       actors.dispose(); arena.dispose(); comic?.dispose();
       for (const g of Object.values(assets.skins)) disposeGltf(g);
       renderer.dispose();

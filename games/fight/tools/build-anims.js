@@ -136,6 +136,7 @@ export function processPoses(dense, _meta, skeleton, defs = POSE_CLIPS) {
     /** @type {Record<string, any>} */ const e = { dur: r3(r.last / FPS), loop: !!def.loop, root: def.root };
     if (def.additive) e.additive = true;
     if (def.loopFrom !== undefined) e.loopFrom = def.loopFrom;
+    if (def.impact !== undefined) e.impact = def.impact;
     info[def.name] = e;
   }
   return { poses: buildAnimGlb(skeleton, kept), clips: info };

@@ -15,6 +15,7 @@ import { drawRallyHud, rallyPanels, createRallyVoice, browserSpeak } from "./ral
 import { bakeTrack } from "../track.js";
 import { trackById, TRACKS_V2 } from "../tracks/index.js";
 import { comicWanted } from "./look.js";
+import { crewWanted } from "./crew-pick.js";
 
 const TICK_MS = 1000 / 30;
 
@@ -71,7 +72,7 @@ export function mount(root) {
   function start() {
     load = 1;
     import("./renderer3d.js")
-      .then((m) => m.createRenderer3d(root, { base: new URL("../assets/", import.meta.url).href, onLost: () => giveUp("WebGL context lost"), reduced: reducedMotion, comic: comicOn }))
+      .then((m) => m.createRenderer3d(root, { base: new URL("../assets/", import.meta.url).href, onLost: () => giveUp("WebGL context lost"), reduced: reducedMotion, comic: comicOn, crew: crewWanted(globalThis.location?.search) }))
       .then((r) => { if (!alive) { r.dispose(); return; } if (load === 1) { r3 = r; load = 2; sizeKey = ""; } else r.dispose(); })
       .catch(giveUp);
   }

@@ -21,6 +21,7 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 
 sys.dont_write_bytecode = True                    # no __pycache__ in the repo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import moves_fight as mf  # noqa: E402
 import poses_fight as pf  # noqa: E402
 
 FPS = pf.FPS
@@ -101,16 +102,16 @@ def solve_frames(arm, hips):
     return out
 
 
-def key_clip(arm, hips, name, frames):
+def key_clip(arm, name, frames):
+    """`frames`: per frame every bone's local rotation and the hips' local offset."""
     ad = arm.animation_data or arm.animation_data_create()
     act = bpy.data.actions.new(name)
     ad.action = act
-    for f, (q, h, dz) in enumerate(frames):
+    for f, (q, loc) in enumerate(frames):
         for pb in arm.pose.bones:
             pb.rotation_quaternion = q.get(pb.name, IDENT)
             if pb.name == "DEF-hips":
-                pb.rotation_quaternion = hips.rot(h[:3])
-                pb.location = hips.move((h[3], h[4], h[5] + dz))
+                pb.location = loc
                 pb.keyframe_insert("location", frame=f)
             pb.keyframe_insert("rotation_quaternion", frame=f)
     act.use_fake_user = True
@@ -268,19 +269,22 @@ def main():
     _objs, arm = load_rig(a["anims"])
     hips = Hips(arm)
     solved = solve_frames(arm, hips)
-    for name in pf.CLIPS:
-        key_clip(arm, hips, name, solved[name])
-    sc.frame_start, sc.frame_end = 0, max(pf.FRAMES.values()) - 1
+    frames = {name: [({**q, "DEF-hips": tuple(hips.rot(h[:3]))}, hips.move((h[3], h[4], h[5] + dz))) for q, h, dz in solved[name]] for name in pf.CLIPS}
+    body = mf.Body(arm)
+    frames.update({name: body.bake(name) for name in mf.MOVES})
+    for name in frames:
+        key_clip(arm, name, frames[name])
+    sc.frame_start, sc.frame_end = 0, max(len(f) for f in frames.values()) - 1
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.export_scene.gltf(filepath=os.path.join(a["out"], "dense.glb"), export_format="GLB", use_selection=True, export_animations=True, export_animation_mode="ACTIONS",
                               export_force_sampling=True, export_optimize_animation_size=False, export_skins=False, export_def_bones=False, export_apply=False, export_yup=True)
     with open(os.path.join(a["out"], "meta.json"), "w") as f:
-        json.dump({"clips": {n: {"frames": pf.FRAMES[n]} for n in pf.CLIPS}}, f, indent=1, sort_keys=True)
+        json.dump({"clips": {n: {"frames": len(f)} for n, f in frames.items()}}, f, indent=1, sort_keys=True)
     if a.get("strips"):
         strips(solved, a["strips"], a["skins"].split(","), hips)
-    print("POSES_BUILD_OK", len(pf.CLIPS), flush=True)
+    print("POSES_BUILD_OK", len(frames), flush=True)
 
 
 main()

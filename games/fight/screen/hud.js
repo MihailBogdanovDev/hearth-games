@@ -1,15 +1,29 @@
 // @ts-check
 // Bonk Brawl HUD (docs/34 §7): the 2D layer drawn over the WebGL canvas, OUTSIDE the Comic post pass (so it stays crisp). One entry point, drawHud(g, w, h, st, o), draws whatever the broadcast
-// state says: the pick screen (animals + the mode the chooser holds), the arcade top bars (health with its red recoverable part, a thin guard bar, name, animal, round pips, the clock), the Tag
+// state says: the pick screen (animals + the mode the chooser holds, each pick with its move card), the move names (docs/42 §7), the arcade top bars (health with its red recoverable part, a thin guard bar, name, animal, round pips, the clock), the Tag
 // partner's portrait and bar under the active bar, the ult meter at the bottom (it pulses when full or a Last Stand is ready), the callouts and hit bursts fx.js holds, the ult cinematic's
 // letterbox, the bracket card between matches and the champion with awards. Text drawn from the game is capped and stripped (capText): player names reach the canvas, never innerHTML.
 // No announcer: every callout is text. Nothing here owns state.
 
 import { ULT_IMPACT_S } from "./cam3d.js";
+import { ultPair } from "./cine.js";
+import { NAMES, moveName } from "../names.js";
 
 const INK = "#130e1d", PAPER = "#ece2d1", GOLD = "#ffd23f", DIM = "rgba(10,11,16,.72)";
 const CHAR_COLOR = /** @type {Record<string, string>} */ ({ snaps: "#8fd16a", dart: "#e8c04a", riot: "#d98c5f", ringo: "#b8a2e8", silk: "#e88fb3", christy: "#7ed3e0" });
 const ANIMALS = ["snaps", "dart", "riot", "ringo", "silk", "christy"];
+/** The two corners' colours (arena3d.js CORNER): side a is red, side b blue. */
+export const CORNER = /** @type {Record<string, string>} */ ({ a: "#e5512f", b: "#5a78ee" });
+/** A finisher's name is up for this long from the start of its scene (s). */
+const FINISH_NAME_S = 1.1;
+/** A star's top stays this far down (units of 1080): under the health bars and the called names. */
+const STAR_TOP = 190;
+/** Where a hit's star sits beside its victim (m): at this height over his feet, this far to the side of his middle (plus its own reach). */
+const STAR_HEAD_M = 1.6, STAR_SIDE_M = 0.6;
+/** The Tag partner's block under the active bar (units of 1080): how far down its middle is, its height above and below that, the portrait's radius, its bar's width and the gap between. */
+const BENCH = { y: 207, up: 22, down: 33, r: 22, bar: 260, gap: 12 };
+/** The small call-outs' rows (units of 1080): the first one's middle under the name, or in Tag (where the heads pass under the names) above the ult meter, and the step between rows. */
+const CALL_TOP = 204, CALL_UNDER_BADGE = 278, CALL_TAG_BOTTOM = 970, CALL_STEP = 66;
 /** Health colours: fine, hurt, in danger; the red recoverable part; the Last Stand red. */
 const HP_OK = "#5ee06b", HP_MID = "#f0d23c", HP_LOW = "#ff8a2a", RECOVER = "#e0344f", LAST = "#ff2b3a";
 /** Callout text heights as a fraction of the screen's height (docs/34 §7: at least 4 %). */
@@ -73,7 +87,7 @@ export function heldState(st, prev) {
 const cap1 = (/** @type {string} */ s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** @typedef {{ clock: number, names: Record<string, string>, project: (p: { x: number, y: number, z: number }) => { x: number, y: number } | null,
- *   popups: any[], bursts: any[], flash?: { at: { x: number, y: number } | null, a: number } | null, cine?: { t: number } | null, replay?: { stage: string, angle: number } | null, reduced?: boolean }} HudOpts */
+ *   popups: any[], bursts: any[], bodies?: any[], calls?: { id: string, text: string, age: number }[], flash?: { at: { x: number, y: number } | null, a: number } | null, cine?: { t: number } | null, replay?: { stage: string, angle: number } | null, reduced?: boolean }} HudOpts */
 
 // ---------- small drawing helpers ----------
 
@@ -82,9 +96,20 @@ function rr(g, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
+const fontOf = (/** @type {number} */ size) => `800 ${Math.max(8, Math.round(size))}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+/** Fit text into `maxW`: shrink from `size` down to `min`, then cut with an ellipsis. @param {CanvasRenderingContext2D} g @param {string} s @param {number} maxW @param {number} size @param {number} min */
+function fit(g, s, maxW, size, min) {
+  const wide = (/** @type {string} */ t, /** @type {number} */ px) => { g.font = fontOf(px); return g.measureText(t).width; };
+  let px = Math.round(size);
+  while (px > Math.round(min) && wide(s, px) > maxW) px--;
+  if (wide(s, px) <= maxW) return { s, px };
+  const c = [...s];
+  while (c.length > 1 && wide(`${c.join("")}…`, px) > maxW) c.pop();
+  return { s: `${c.join("")}…`, px };
+}
 /** @param {CanvasRenderingContext2D} g @param {string} s @param {number} x @param {number} y @param {number} size @param {string} color @param {CanvasTextAlign} [align] @param {boolean} [outline] */
 function txt(g, s, x, y, size, color, align = "left", outline = false) {
-  g.font = `800 ${Math.max(8, Math.round(size))}px system-ui, -apple-system, "Segoe UI", sans-serif`; g.textAlign = align; g.textBaseline = "middle";
+  g.font = fontOf(size); g.textAlign = align; g.textBaseline = "middle";
   if (outline) { g.lineWidth = Math.max(2, size * 0.16); g.lineJoin = "round"; g.strokeStyle = INK; g.strokeText(s, x, y); }
   g.fillStyle = color; g.fillText(s, x, y);
 }
@@ -109,6 +134,32 @@ function nameOf(o, id, st) {
   if (/^t\d+$/.test(id)) return `TEAM ${id.slice(1)}`; // a Tag entrant
   const ch = (st.bracket && st.bracket.chars && st.bracket.chars[id]) || (st.fighters || []).find((/** @type {any} */ f) => f.id === id)?.char || (st.pick && st.pick.picks || []).find((/** @type {any} */ f) => f.id === id)?.char;
   return ch ? `${cap1(capText(ch, 10))} (bot)` : "Bot";
+}
+
+/** The small stick arrow before a name on a move card: a dot (stick at rest), sideways (toward: points at the other side) or up. @param {CanvasRenderingContext2D} g @param {number} x @param {number} y @param {number} s @param {string} slot @param {boolean} mirror */
+function stickArrow(g, x, y, s, slot, mirror) {
+  if (slot === "ULT") return; // a button of its own, no stick
+  const r = s / 2, m = mirror ? -1 : 1;
+  g.beginPath();
+  if (slot === "S_OWN") g.arc(x, y, r * 0.55, 0, Math.PI * 2);
+  else { // an arrow pointing toward (+x, mirrored) or up: [along, across]
+    const up = slot === "S_UP";
+    [[1, 0], [0.05, -0.85], [0.05, -0.32], [-1, -0.32], [-1, 0.32], [0.05, 0.32], [0.05, 0.85]].forEach(([p, q], i) => {
+      const px = x + (up ? q : p * m) * r, py = y + (up ? -p : q) * r;
+      if (i) g.lineTo(px, py); else g.moveTo(px, py);
+    });
+    g.closePath();
+  }
+  g.lineWidth = Math.max(2, s * 0.22); g.lineJoin = "round"; g.strokeStyle = INK; g.stroke(); g.fillStyle = PAPER; g.fill();
+}
+/** An animal's four names, each with its arrow, the finisher in gold. `x` is the card's outer edge, `right` mirrors it. @param {CanvasRenderingContext2D} g @param {string} char @param {number} x @param {number} y the first row's middle @param {number} size @param {number} pitch @param {boolean} [right] */
+function moveCard(g, char, x, y, size, pitch, right = false) {
+  const names = /** @type {Record<string, Record<string, string>>} */ (NAMES)[char]; if (!names) return;
+  const m = right ? -1 : 1;
+  ["S_OWN", "S_FWD", "S_UP", "ULT"].forEach((slot, i) => {
+    stickArrow(g, x + m * size * 0.45, y + i * pitch, size * 0.9, slot, right);
+    txt(g, names[slot], x + m * size * 1.3, y + i * pitch, size, slot === "ULT" ? GOLD : PAPER, right ? "right" : "left", true);
+  });
 }
 
 // ---------- the fight HUD ----------
@@ -159,11 +210,18 @@ function fightHud(g, st, u, w, h, o) {
     });
     // Tag: the partner's portrait and bar under the active bar
     if (partner) {
-      const py = gy + gh + 112 * u, r = 22 * u, out = partner.out === true, pbw = 260 * u, pbx = left ? x + 2 * r + 12 * u : x + barW - 2 * r - 12 * u - pbw;
+      const py = BENCH.y * u, r = BENCH.r * u, out = partner.out === true, pbw = BENCH.bar * u, pbx = left ? x + 2 * r + BENCH.gap * u : x + barW - 2 * r - BENCH.gap * u - pbw;
       portrait(g, left ? x + r : x + barW - r, py, r, partner.char, out);
       healthBar(g, pbx, py - 9 * u, pbw, 18 * u, left, out ? 0 : partner.hpPct, out ? 0 : partner.red, false, 0);
       txt(g, out ? "KO" : "BENCH", left ? pbx + 6 * u : pbx + pbw - 6 * u, py + 24 * u, 15 * u, "#cfc8ba", al);
     }
+  });
+  // the move cards, while round 1 is being announced: on the floor between the feet and the ult meters, the one place where no body is at 16:9 or 4:3
+  if (m && m.phase === "intro" && m.round === 1) ["a", "b"].forEach((side, i) => {
+    const { act: f } = sideOf(st, side); if (!f) return;
+    const cardW = 330 * u, x = i ? w - 48 * u - cardW : 48 * u;
+    rr(g, x, h - 232 * u, cardW, 156 * u, 18 * u); g.fillStyle = DIM; g.fill(); g.lineWidth = 4 * u; g.strokeStyle = CORNER[side]; g.stroke();
+    moveCard(g, f.char, i ? x + cardW - 18 * u : x + 18 * u, h - 208 * u, 30 * u, 36 * u, i === 1);
   });
   // the clock box
   const bw = 250 * u;
@@ -181,6 +239,15 @@ function fightHud(g, st, u, w, h, o) {
     if (pulse > 0) { rr(g, x - 4 * u, y - 4 * u, mw + 8 * u, mh + 8 * u, mh / 2 + 4 * u); g.globalAlpha = 0.4 + 0.6 * pulse; g.lineWidth = 6 * u; g.strokeStyle = last ? LAST : GOLD; g.stroke(); g.globalAlpha = 1; }
     rr(g, x, y, mw, mh, mh / 2); g.lineWidth = 4 * u; g.strokeStyle = INK; g.stroke();
     txt(g, last ? "LAST STAND" : full ? "ULT READY" : "ULT", left ? x + 16 * u : x + mw - 16 * u, y + mh / 2, 18 * u, full || last ? INK : PAPER, left ? "left" : "right");
+  });
+}
+
+/** A special's name as it starts: under its side's bar, between the pips and the clock, never over the bodies (docs/42 §7). Drawn after the bursts, which pass through that row for 0.3 s.
+ * @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} cx @param {HudOpts} o */
+function calledNames(g, st, u, cx, o) {
+  ["a", "b"].forEach((side, i) => {
+    const call = (o.calls || []).filter((c) => (st.fighters || []).some((/** @type {any} */ f) => f.id === c.id && f.side === side)).at(-1);
+    if (call) txt(g, call.text, cx + (i ? 130 : -130) * u, 160 * u, 40 * u, CORNER[side], i ? "left" : "right", true);
   });
 }
 
@@ -210,18 +277,22 @@ function pickScreen(g, st, u, w, h, o) {
     portrait(g, x + cw / 2, y + 62 * u, 40 * u, c);
     txt(g, cap1(c), x + cw / 2, y + 128 * u, 24 * u, PAPER, "center");
   });
-  // each phone: name, animal, READY
+  // each phone: name, animal, READY, and its move card
   const list = p.picks || [], sw = 330 * u, sg = 24 * u;
   list.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
-    const row = Math.floor(i / 4), inRow = Math.min(4, list.length - row * 4), x = w / 2 - (inRow * sw + (inRow - 1) * sg) / 2 + (i % 4) * (sw + sg), y = 500 * u + row * 130 * u;
-    rr(g, x, y, sw, 104 * u, 18 * u); g.fillStyle = DIM; g.fill(); g.lineWidth = 4 * u; g.strokeStyle = k.ready ? "#7ee06a" : "rgba(236,226,209,.5)"; g.stroke();
+    const row = Math.floor(i / 4), inRow = Math.min(4, list.length - row * 4), x = w / 2 - (inRow * sw + (inRow - 1) * sg) / 2 + (i % 4) * (sw + sg), y = 500 * u + row * 240 * u;
+    const taken = !k.ready && k.taken === true; // moved off a character someone else readied on
+    rr(g, x, y, sw, 226 * u, 18 * u); g.fillStyle = DIM; g.fill(); g.lineWidth = 4 * u; g.strokeStyle = k.ready ? "#7ee06a" : taken ? LAST : "rgba(236,226,209,.5)"; g.stroke();
     portrait(g, x + 52 * u, y + 52 * u, 34 * u, k.char);
-    txt(g, nameOf(o, k.id, st), x + 100 * u, y + 34 * u, 28 * u, PAPER, "left", true);
+    const name = fit(g, nameOf(o, k.id, st), sw - 112 * u, 28 * u, 20 * u);
+    txt(g, name.s, x + 100 * u, y + 34 * u, name.px, PAPER, "left", true);
     txt(g, cap1(capText(k.char, 10)), x + 100 * u, y + 66 * u, 20 * u, "#cfc8ba", "left");
     txt(g, k.ready ? "READY" : "picking...", x + 100 * u, y + 90 * u, 18 * u, k.ready ? "#7ee06a" : "#b9b3a7", "left");
+    if (taken) txt(g, "TAKEN", x + sw - 18 * u, y + 76 * u, 34 * u, "#ff5a4d", "right", true); // right of the character's name, under the player's
+    moveCard(g, k.char, x + 30 * u, y + 122 * u, 22 * u, 28 * u);
   });
   if (!list.length) txt(g, "Stick left / right: pick your animal. Any button: READY", w / 2, 560 * u, 32 * u, PAPER, "center");
-  if (p.warm !== null && p.warm !== undefined) txt(g, `${Math.ceil(Number(p.warm) || 0)}`, w / 2, h - 110 * u, 96 * u, GOLD, "center", true);
+  if (p.warm !== null && p.warm !== undefined) txt(g, `${Math.ceil(Number(p.warm) || 0)}`, w / 2 + pw + 84 * u, my, 72 * u, GOLD, "center", true); // beside the pills: the cards own the bottom
 }
 
 /** The bracket card: columns of rounds, the winner of each match bold, the current one outlined. @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} cx @param {number} cy @param {number} k scale @param {HudOpts} o */
@@ -273,41 +344,88 @@ function championCard(g, st, u, w, h, o) {
 
 // ---------- juice ----------
 
-/** The callouts: the big ones stacked in the middle of the screen, the small ones over the fighter they concern. @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} w @param {number} h @param {HudOpts} o */
+/** @typedef {{ x0: number, x1: number, y0?: number, y1: number }} Box room a star keeps out of, canvas px */
+
+/** Keep a star of radius `r` on screen and under the top rows, and move it off any box it would touch: under one in the upper half, over one in the lower.
+ * @param {number} x @param {number} y @param {number} r @param {number} w @param {number} h @param {Box[]} boxes */
+function clearSpot(x, y, r, w, h, boxes) {
+  const u = h / 1080, reach = 1.1 * r + 6 * u; // the spikes and the outline
+  x = Math.max(reach, Math.min(w - reach, x)); y = Math.max(STAR_TOP * u + reach, y);
+  for (const b of [...boxes].sort((p, q) => p.y1 - q.y1)) if (x + reach > b.x0 && x - reach < b.x1 && y - reach < b.y1 && y + reach > (b.y0 ?? 0)) y = b.y1 <= h / 2 ? b.y1 + reach : (b.y0 ?? 0) - reach;
+  return { x, y: Math.min(h - reach, y) };
+}
+/** Where a hit's star goes, canvas px, or null: beside the victim's head on the side away from the attacker. `victim.y` is the height of his feet, `away` -1 left / 1 right.
+ * @param {HudOpts["project"]} project @param {{ x: number, y: number }} victim @param {number} away @param {number} r @param {number} w @param {number} h @param {Box[]} boxes */
+export function burstSpot(project, victim, away, r, w, h, boxes) {
+  const s = project({ x: victim.x, y: victim.y + STAR_HEAD_M, z: 0 }), m = project({ x: victim.x + 1, y: victim.y + STAR_HEAD_M, z: 0 }); if (!s || !m) return null;
+  return clearSpot(s.x * w + away * (STAR_SIDE_M * Math.abs(m.x - s.x) * w + 1.1 * r), s.y * h, r, w, h, boxes);
+}
+/** The side a star takes: away from the attacker, or behind the victim's back when they are on one spot. @param {any} victim @param {any} att */
+const awayFrom = (victim, att) => (att && Math.abs(victim.x - att.x) > 0.05 ? Math.sign(victim.x - att.x) : -(victim.facing || -1));
+
+/** The callouts: the big ones stacked in the middle of the screen, the small ones in their player's corner at the outer edge: under the name, in Tag above the ult meter. A small one takes
+ * the first free row of its corner when it appears and keeps it until it ends. Returns the room the small ones and the Tag partners take, for the stars to keep out of.
+ * @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} w @param {number} h @param {HudOpts} o */
 function callouts(g, st, u, w, h, o) {
+  const size = h * CALLOUT_H.small, /** @type {Box[]} */ boxes = [], /** @type {{ a: number, text: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign }[]} */ draws = [];
+  const sideOfId = (/** @type {string} */ id) => ((st.fighters || []).find((/** @type {any} */ f) => f.id === id)?.side === "b" ? "b" : "a");
+  const tags = /** @type {Record<string, boolean>} */ ({});
+  for (const side of ["a", "b"]) {
+    tags[side] = !!sideOf(st, side).partner;
+    const bw = (BENCH.bar + 2 * BENCH.r + BENCH.gap) * u;
+    if (tags[side]) boxes.push({ x0: side === "b" ? w - 48 * u - bw : 48 * u, x1: side === "b" ? w - 48 * u : 48 * u + bw, y0: (BENCH.y - BENCH.up) * u, y1: (BENCH.y + BENCH.down) * u });
+  }
   for (const p of o.popups) {
     const life = (p.ms || 1000) / 1000, a = Math.max(0, Math.min(1, (life - p.age) / Math.min(0.35, life * 0.4)));
-    const pop = o.reduced ? 1 : 1 + 0.35 * Math.max(0, 1 - p.age / 0.14);
-    let x = w / 2, y = h * 0.34 + (p.row || 0) * h * 0.14, size = h * (p.row ? CALLOUT_H.mid : CALLOUT_H.big);
-    if (!p.big) {
-      const f = p.id && (st.fighters || []).find((/** @type {any} */ q) => q.id === p.id), pos = f ? { x: f.x, y: f.y } : p.at ? { x: p.at.x, y: p.at.y - 0.9 } : null; // an event's y is the body height (fighter y + 0.9)
-      const scr = pos && o.project({ x: pos.x, y: 2.1 + Math.max(0, pos.y || 0), z: 0 });
-      x = scr ? scr.x * w : w / 2; y = (scr ? scr.y * h : h * 0.3) - (o.reduced ? 0 : (p.rise || 0) * u); size = h * CALLOUT_H.small;
+    const pop = o.reduced ? 1 : 1 + 0.35 * Math.max(0, 1 - p.age / 0.14), text = capText(p.text, 20);
+    if (p.big) { draws.push({ a, text, x: w / 2, y: h * 0.34 + (p.row || 0) * h * 0.14, size: h * (p.row ? CALLOUT_H.mid : CALLOUT_H.big) * pop, color: p.color, align: /** @type {CanvasTextAlign} */ ("center") }); continue; }
+    const side = sideOfId(p.id), right = side === "b";
+    if (p.lane === undefined) {
+      const taken = new Set(o.popups.filter((q) => !q.big && q.lane !== undefined && sideOfId(q.id) === side).map((q) => q.lane));
+      let lane = 0; while (taken.has(lane)) lane++;
+      p.lane = lane;
     }
-    g.globalAlpha = a; txt(g, capText(p.text, 20), x, y, size * pop, p.color || PAPER, "center", true); g.globalAlpha = 1;
+    const top = right && o.replay?.stage === "replay" ? CALL_UNDER_BADGE : CALL_TOP;
+    const x = right ? w - 48 * u : 48 * u, y = (tags[side] ? CALL_TAG_BOTTOM - CALL_STEP * p.lane : top + CALL_STEP * p.lane) * u;
+    g.font = fontOf(size * 1.35); const tw = g.measureText(text).width;
+    boxes.push({ x0: right ? x - tw : x, x1: right ? x : x + tw, y0: y - 40 * u, y1: y + 40 * u });
+    draws.push({ a, text, x, y, size: size * pop, color: p.color, align: /** @type {CanvasTextAlign} */ (right ? "right" : "left") });
   }
+  return { boxes, draw() { for (const d of draws) { g.globalAlpha = d.a; txt(g, d.text, d.x, d.y, d.size, d.color || PAPER, d.align, true); g.globalAlpha = 1; } } };
 }
 
-/** The comic hit burst: a spiky star with POW / BAM, scaled 0.5 / 1 / 2 for light / heavy / ult. @param {CanvasRenderingContext2D} g @param {number} u @param {number} w @param {number} h @param {HudOpts} o */
-function bursts(g, u, w, h, o) {
+/** The comic hit burst beside the head of the one hit: a small spiky star for a light, a bigger one with POW for the rest (fx.js scales it). It goes with the drawn body.
+ * @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} w @param {number} h @param {HudOpts} o @param {Box[]} boxes */
+function bursts(g, st, u, w, h, o, boxes) {
+  const bodies = o.bodies || st.fighters || [];
   for (const b of o.bursts) {
-    const at = b.at, s = at && o.project({ x: at.x, y: Math.max(0.6, at.y || 1), z: 0 }); if (!s) continue;
-    const life = b.life || 0.5, t = Math.min(1, b.age / life), pop = o.reduced ? 1 : t < 0.2 ? 0.6 + 2 * t : 1 - (t - 0.2) * 0.2, r = 110 * b.scale * u * pop, x = s.x * w, y = s.y * h;
+    const f = bodies.find((/** @type {any} */ q) => q.id === b.on), victim = f ? { x: f.x, y: Math.max(0, f.y || 0) } : b.victim; if (!victim) continue;
+    b.away ??= awayFrom(f || victim, bodies.find((/** @type {any} */ q) => q.id === b.by)); // the side holds while the star is up
+    const full = 110 * b.scale * u, s = burstSpot(o.project, victim, b.away, full, w, h, boxes); if (!s) continue;
+    const life = b.life || 0.3, t = Math.min(1, b.age / life), pop = o.reduced ? 1 : t < 0.2 ? 0.6 + 2 * t : 1 - (t - 0.2) * 0.2, r = full * pop, { x, y } = s;
     g.globalAlpha = Math.max(0, 1 - Math.max(0, t - 0.65) / 0.35);
-    star(g, x, y, r, 12, 0.58, b.tilt || 0, 0.5); g.fillStyle = b.word === "POW" ? GOLD : "#ff9d4d"; g.fill(); g.lineWidth = Math.max(3, 6 * u * b.scale); g.strokeStyle = INK; g.lineJoin = "round"; g.stroke();
-    txt(g, b.word, x, y, r * 0.7, "#fff", "center", true);
+    star(g, x, y, r, 12, 0.58, b.tilt || 0, 0.5); g.fillStyle = b.word ? GOLD : "#ff9d4d"; g.fill(); g.lineWidth = Math.max(3, 6 * u * b.scale); g.strokeStyle = INK; g.lineJoin = "round"; g.stroke();
+    if (b.word) txt(g, b.word, x, y, r * 0.7, "#fff", "center", true);
     g.globalAlpha = 1;
   }
 }
 
-/** The ult cinematic's dressing: letterbox bars, and the POW when the shot reaches the impact. @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} w @param {number} h @param {HudOpts} o */
-function cinematic(g, st, u, w, h, o) {
+/** The ult cinematic's dressing: letterbox bars, the finisher's name as the shot starts, and the POW (above the one hit, on the side away from the attacker) when the shot reaches the impact (with reduced motion: full size at once, no tilt). @param {CanvasRenderingContext2D} g @param {any} st @param {number} u @param {number} w @param {number} h @param {HudOpts} o @param {Box[]} boxes */
+function cinematic(g, st, u, w, h, o, boxes) {
   const c = o.cine; if (!c) return;
   const slide = o.reduced ? 1 : Math.min(1, c.t / 0.15, Math.max(0, (2.5 - c.t) / 0.15)), bar = h * 0.09 * slide;
   g.fillStyle = "#000"; g.fillRect(0, 0, w, bar); g.fillRect(0, h - bar, w, bar);
+  if (c.t < FINISH_NAME_S) {
+    const att = (st.fighters || []).find((/** @type {any} */ f) => f.active !== false && f.state === "ult"), name = att && moveName(att.char, "ULT");
+    if (name) txt(g, name, w / 2, h * 0.86, h * 0.09, CORNER[att.side] || PAPER, "center", true);
+  }
   if (c.t >= ULT_IMPACT_S) {
-    const def = (st.fighters || []).find((/** @type {any} */ f) => f.active !== false && (f.state === "hitstun" || f.state === "knockdown" || f.state === "ko")), s = def && o.project({ x: def.x, y: 1.2, z: 0 });
-    if (s) { const k = Math.min(1, (c.t - ULT_IMPACT_S) / 0.1); star(g, s.x * w, s.y * h, 240 * u * (0.6 + 0.4 * k), 14, 0.55, 0.1, 0.5); g.fillStyle = GOLD; g.fill(); g.lineWidth = 8 * u; g.strokeStyle = INK; g.stroke(); txt(g, "POW", s.x * w, s.y * h, 170 * u, "#fff", "center", true); }
+    const two = ultPair(st), def = two?.def, s = def && o.project({ x: def.x, y: 1.2, z: 0 });
+    if (s) {
+      const k = o.reduced ? 1 : Math.min(1, (c.t - ULT_IMPACT_S) / 0.1), away = awayFrom(def, two?.att);
+      const { x, y } = clearSpot(s.x * w + away * 220 * u, s.y * h - 160 * u, 140 * u, w, h, boxes);
+      star(g, x, y, 140 * u * (0.6 + 0.4 * k), 14, 0.55, o.reduced ? 0 : 0.1, 0.5); g.fillStyle = GOLD; g.fill(); g.lineWidth = 5 * u; g.strokeStyle = INK; g.stroke(); txt(g, "POW", x, y, 100 * u, "#fff", "center", true);
+    }
   }
 }
 
@@ -320,7 +438,8 @@ export function drawHud(g, w, h, st, o) {
   const u = h / 1080;
   if (st.phase === "pick") { pickScreen(g, st, u, w, h, o); return; }
   if (st.phase === "champion") { championCard(g, st, u, w, h, o); return; }
-  if (o.cine) cinematic(g, st, u, w, h, o);
+  const calls = callouts(g, st, u, w, h, o); // measured first: the stars keep out of their room
+  if (o.cine) cinematic(g, st, u, w, h, o, calls.boxes);
   if ((st.fighters || []).length >= 2) fightHud(g, st, u, w, h, o);
   if (o.flash && o.flash.a > 0) { // a white flash: on a heavy hit at the spot, or the whole screen (the ult's start)
     g.globalAlpha = Math.min(1, o.flash.a);
@@ -329,7 +448,7 @@ export function drawHud(g, w, h, st, o) {
     else { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); }
     g.globalAlpha = 1;
   }
-  bursts(g, u, w, h, o); callouts(g, st, u, w, h, o);
+  bursts(g, st, u, w, h, o, calls.boxes); calls.draw(); calledNames(g, st, u, w / 2, o);
   if (o.replay && o.replay.stage === "replay") { rr(g, w - 250 * u, 190 * u, 210 * u, 48 * u, 14 * u); g.fillStyle = "rgba(229,72,58,.92)"; g.fill(); txt(g, "REPLAY", w - 145 * u, 214 * u, 28 * u, "#fff", "center"); }
   if (st.phase === "over" && !o.replay) overCard(g, st, u, w, h, o);
 }

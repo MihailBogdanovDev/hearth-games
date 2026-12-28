@@ -61,7 +61,7 @@ async function boot() {
   });
 
   try {
-    if (!serverModule) throw new Error("The Hearth server files are missing from this install.");
+    if (!serverModule) throw new Error("The Back Alley Arcade server files are missing from this install.");
     const { startServer } = await import(pathToFileURL(serverModule).href);
     server = await startServer({ port: Number(process.env.PORT) || 5252 }); // busy port -> a free one, handled inside
     origin = new URL(server.url).origin;

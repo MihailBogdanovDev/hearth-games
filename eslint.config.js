@@ -24,7 +24,7 @@ export default [
 
   // Browser-side code: game renderers + control schemes run in the phone / big-screen page.
   {
-    files: ["games/*/screen/**/*.js", "games/*/controls.js"],
+    files: ["games/*/screen/**/*.js", "games/*/controls.js", "platform/client/screen/**/*.js"],
     languageOptions: {
       globals: { ...globals.browser },
     },
@@ -34,6 +34,12 @@ export default [
   {
     files: ["platform/client/controller/sw.js"],
     languageOptions: { globals: { ...globals.serviceworker } },
+  },
+
+  // The browser tab host (docs/38): module worker + page side.
+  {
+    files: ["platform/web/**/*.js"],
+    languageOptions: { globals: { ...globals.browser, ...globals.worker } },
   },
 
   // Cloudflare Worker (relay/): service-worker-like runtime, not Node. Its tests run in Node and keep the default.

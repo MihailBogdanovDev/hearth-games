@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<title>Hearth — Controller</title>
+<title>Back Alley Arcade — Controller</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🕹️</text></svg>" />
 <!-- Installable via Add to Home Screen. Manifest + a network-only SW registered on https only (docs/11 Addendum A). -->
 <link rel="manifest" href="/controller/manifest.webmanifest" />
@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="Hearth" />
+<meta name="apple-mobile-web-app-title" content="Back Alley" />
 <style>
   /* Arcade Night palette (matches the big screen): navy night, hot-pink + amber neon, aqua accents. --ember is the primary accent, now amber. */
   :root { --ground:#0A1738; --ink:#FFF1D0; --muted:#9CE9EC; --ember:#FFB43B; --pink:#FF3D8B; --aqua:#46E3E8; --line:#26356E; --panel:#0E1840; --deep:#091030; }
@@ -25,10 +25,20 @@
 
   #gate { position:fixed; inset:0; display:flex; flex-direction:column; gap:16px; align-items:center;
     justify-content:center; padding:32px; background:var(--ground); z-index:10; }
-  #gate h1 { font:400 40px/1 "Monoton", system-ui, sans-serif; letter-spacing:0; margin:0 0 6px; text-align:center; color:var(--pink); text-shadow:0 0 6px var(--pink), 0 0 22px var(--pink), 0 0 44px rgba(255,61,139,.55); }
-  #gate h1 span { color:inherit; }
+  #gate h1 { font:400 min(40px, 10.5vw)/1 "Monoton", system-ui, sans-serif; letter-spacing:0; word-spacing:.25em; text-transform:uppercase; margin:0 0 6px; text-align:center; color:var(--pink); text-shadow:0 0 6px var(--pink), 0 0 22px var(--pink), 0 0 44px rgba(255,61,139,.55); }
+  #gate h1 span { display:block; }
+  @media (orientation: landscape) { #gate h1 span { display:inline; } }
   #gate { background:linear-gradient(#0A1738 0%, #0A1E40 60%, #0B3340 100%); }
   #gate p { color:var(--muted); margin:0; font-size:17px; font-weight:700; letter-spacing:.04em; text-align:center; }
+  /* taken out by the big screen (removed.js): over everything, the gate too */
+  #removed { position:fixed; inset:0; z-index:12; display:flex; flex-direction:column; gap:22px; align-items:center; justify-content:center;
+    padding:32px; background:linear-gradient(#0A1738 0%, #0A1E40 60%, #0B3340 100%); }
+  #removed[hidden] { display:none; }
+  #removedtext { margin:0; max-width:320px; text-align:center; font:400 clamp(20px, 6vw, 28px)/1.3 "Bungee", system-ui, sans-serif; color:var(--ink); }
+  #again { width:100%; max-width:320px; padding:22px; font:400 26px "Bungee", system-ui, sans-serif; border:none; border-radius:16px; text-transform:uppercase;
+    background:var(--ember); color:#091030; box-shadow:0 0 18px rgba(255,180,59,.55); touch-action:manipulation; }
+  #again[hidden] { display:none; }
+  #again:active:not(:disabled) { transform:scale(.98); }
   input { width:100%; max-width:280px; padding:14px 16px; font-size:19px; border-radius:12px;
     border:2px solid var(--line); background:var(--panel); color:var(--ink); text-align:center; }
   #code { font-size:34px; font-weight:700; padding:16px; border-radius:16px; letter-spacing:.3em; text-transform:uppercase; font-family:'Bungee', system-ui, sans-serif; font-weight:400; color:var(--ink); text-shadow:0 0 10px rgba(255,180,59,.6); }
@@ -40,6 +50,14 @@
   #err { color:#FF8FA8; font-size:15px; font-weight:600; min-height:20px; text-align:center; max-width:300px; }
   #gate .tip { font-size:12px; color:#6F82BE; max-width:300px; }
   #gate .tip b { color:var(--muted); }
+  /* a phone on its side: the fields go two by two, so the name and the Join button stay on screen */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #gate { flex-direction:row; flex-wrap:wrap; align-content:center; gap:8px 12px; padding:8px 24px; }
+    #gate h1, #gate p, #gate #err { width:100%; max-width:none; margin:0; }
+    #gate #code, #gate #name, #gate #go, #gate #a2hs { width:calc(50% - 6px); max-width:250px; padding:10px; }
+    #gate #code { font-size:24px; }
+    #gate #name { font-size:20px; }
+  }
 
   .topbar { display:flex; justify-content:space-between; align-items:center; padding:16px 20px;
     font-family:inherit; font-size:15px; font-weight:700; letter-spacing:.08em; color:var(--muted); }
@@ -51,6 +69,7 @@
     font-family:inherit; font-weight:700; font-size:20px; letter-spacing:.14em; text-transform:uppercase; text-align:center; padding:24px; }
 
   /* admin phone (docs/20 §2): the first phone runs the lobby from the sofa */
+  #admin[hidden] { display:none; }
   #admin { width:100%; max-width:520px; display:flex; flex-direction:column; gap:12px; letter-spacing:0;
     font-family:"Rajdhani", ui-sans-serif, system-ui, -apple-system, sans-serif; text-align:left; overflow:auto; max-height:100%; }
   #admin .tag { color:var(--ember); font-family:"Bungee", system-ui, sans-serif; font-weight:400; font-size:14px; letter-spacing:.04em; text-shadow:0 0 8px rgba(255,180,59,.6); text-transform:uppercase; }
@@ -69,6 +88,70 @@
     background:var(--panel); color:var(--ink); font-size:14px; min-height:44px; }
   #admin .addbot { border-style:dashed; color:var(--muted); }
   #aerr { color:#FF8FA8; font-size:13px; min-height:16px; }
+  /* between games (docs/40 §5, lobby.js): choose a character, then wait and react. #idle does the scrolling, the host's list included */
+  #idle.lob { flex-direction:column; justify-content:flex-start; gap:16px; min-height:0; overflow-y:auto; touch-action:pan-y;
+    padding:0 max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  #idle.lob > * { flex:none; }
+  #idle.lob #admin { max-height:none; overflow:visible; }
+  #plobby { width:100%; max-width:520px; letter-spacing:0; text-transform:none; }
+  #plobby[hidden], #plobby [hidden] { display:none !important; }
+  #plobby h2 { margin:0; font:400 clamp(18px, 5.4vw, 24px)/1.2 "Bungee", system-ui, sans-serif; text-transform:uppercase; }
+  #plobby button { font-family:"Bungee", system-ui, sans-serif; font-weight:400; text-transform:uppercase; color:var(--ink); touch-action:manipulation;
+    border:2px solid var(--line); background:linear-gradient(#111C48, #0A1130); transition:transform 60ms, background-color 60ms, border-color 60ms; }
+  #plobby button:active:not(:disabled) { transform:scale(.95); border-color:var(--ember); }
+  #idle.lob > #plobby[data-view="choose"] { flex:1 0 0; min-height:250px; display:flex; }
+  #plobby .choose { flex:1; min-height:0; display:flex; flex-direction:column; gap:10px; }
+  #plobby .cards { flex:1; min-height:0; display:grid; gap:10px; grid-template-columns:repeat(2, minmax(0, 1fr)); grid-template-rows:repeat(3, minmax(0, 1fr)); }
+  #plobby .card { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px; border-radius:16px; }
+  #plobby .card img { flex:1 1 0; min-height:0; width:100%; object-fit:contain; object-position:bottom; pointer-events:none; }
+  #plobby .card .label { display:flex; flex-direction:column; align-items:center; font-size:15px; }
+  #plobby .card b { font-weight:400; }
+  #plobby .card em { display:none; position:absolute; bottom:-11px; left:50%; transform:translateX(-50%); padding:1px 8px; border-radius:999px; background:var(--ember); color:#091030;
+    font:700 11px/1.4 "Rajdhani", system-ui, sans-serif; letter-spacing:.06em; white-space:nowrap; }
+  #plobby .card.marked { border-color:var(--ember); border-width:3px; box-shadow:0 0 16px rgba(255,180,59,.6); }
+  #plobby .card.marked em { display:block; }
+  #plobby .card.sent { background:#2A2F5E; border-color:var(--ink); }
+  #plobby .dots { position:absolute; top:8px; right:8px; display:flex; flex-direction:column; gap:4px; }
+  #plobby .dots i { width:12px; height:12px; border-radius:50%; border:1px solid var(--ink); }
+  #plobby .waiting { display:grid; justify-items:center; align-items:center; gap:12px; grid-template-areas:"pic" "name" "reacts" "change" "what"; }
+  #idle.lob > #plobby[data-view="wait"]:not(.host) { margin:auto 0; }
+  #plobby .pic { grid-area:pic; height:min(38vh, 320px); aspect-ratio:4 / 5; object-fit:contain; }
+  #plobby .cname { grid-area:name; color:var(--ember); }
+  #plobby .reacts { grid-area:reacts; justify-self:stretch; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #plobby .react { position:relative; overflow:hidden; min-width:0; min-height:68px; padding:0 2px; border-radius:16px; font-size:clamp(13px, 4.2vw, 18px); }
+  #plobby .react.sent, #plobby .react:active:not(:disabled) { background:var(--ember); border-color:var(--ember); color:#091030; }
+  #plobby .react.rest:not(.sent) { opacity:.55; }
+  #plobby .react.rest::after { content:""; position:absolute; left:0; right:0; bottom:0; height:6px; background:var(--aqua); transform-origin:left;
+    animation:rest var(--rest, 1s) linear forwards; }
+  @keyframes rest { to { transform:scaleX(0); } }
+  #plobby .change { grid-area:change; min-height:44px; padding:8px 16px; border-radius:999px; font-size:12px; color:var(--muted); }
+  #plobby .forwhat { grid-area:what; margin:0; color:var(--muted); font-weight:700; font-size:17px; text-align:center; overflow-wrap:anywhere; }
+  /* the host: small picture and name, the four in one row, then the game list */
+  #plobby.host .waiting { grid-template-columns:auto minmax(0, 1fr) auto; grid-template-areas:"pic name change" "reacts reacts reacts"; gap:10px; }
+  #plobby.host .pic { height:72px; }
+  #plobby.host .cname { justify-self:start; }
+  #plobby.host .reacts { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+  #plobby.host .react { min-height:64px; font-size:clamp(12px, 3.5vw, 16px); }
+  @media (orientation: landscape) {
+    #plobby, #idle.lob #admin { max-width:720px; }
+    #plobby .cards { grid-template-columns:repeat(3, minmax(0, 1fr)); grid-template-rows:repeat(2, minmax(0, 1fr)); }
+  }
+  @media (orientation: landscape) and (max-height: 500px) {
+    #idle.lob > #plobby[data-view="choose"] { min-height:220px; }
+    #plobby .choose { gap:6px; }
+    #plobby .card { flex-direction:row; justify-content:center; gap:6px; }
+    #plobby .card img { flex:0 1 auto; width:auto; height:100%; aspect-ratio:4 / 5; }
+    #plobby .card .label { gap:4px; }
+    #plobby .card em { position:static; transform:none; }
+    #plobby:not(.host) .waiting { grid-template-columns:auto minmax(0, 1fr); grid-template-areas:"pic name" "pic reacts" "pic change" "pic what"; gap:8px 20px; }
+    #plobby:not(.host) .pic { height:min(72vh, 300px); }
+    #plobby:not(.host) .react { min-height:64px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #plobby button { transition:none; }
+    #plobby button:active:not(:disabled) { transform:none; }
+    #plobby .react.rest::after { animation:none; }
+  }
   #menu { position:fixed; top:max(6px, env(safe-area-inset-top)); left:max(6px, env(safe-area-inset-left)); z-index:10; /* above any overlay, below the confirm sheet */
     width:44px; height:44px; border-radius:50%; border:1px solid var(--line); background:#0E1840; color:var(--ink);
     font-size:20px; display:none; touch-action:none; }
@@ -224,7 +307,7 @@
 </head>
 <body>
   <div id="gate">
-    <h1>Join <span>Hearth</span></h1>
+    <h1>Back Alley <span>Arcade</span></h1>
     <p>Enter the room code from the big screen.</p>
     <input id="code" placeholder="CODE" maxlength="6" autocomplete="off" autocapitalize="characters" inputmode="text" />
     <input id="name" placeholder="Your name" maxlength="12" autocomplete="off" autocapitalize="words" />
@@ -232,8 +315,9 @@
     <div id="err"></div>
     <button id="a2hs" hidden>📲 Add to Home Screen</button>
     <p class="tip" id="server"></p>
-    <div id="a2hsBanner" hidden><span>Get the <b>full-screen</b> gamepad: add Hearth to your Home Screen.</span><button class="yes" id="a2hsYes">Add</button><button class="no" id="a2hsNo" aria-label="Dismiss">✕</button></div>
+    <div id="a2hsBanner" hidden><span>Get the <b>full-screen</b> gamepad: add Back Alley Arcade to your Home Screen.</span><button class="yes" id="a2hsYes">Add</button><button class="no" id="a2hsNo" aria-label="Dismiss">✕</button></div>
   </div>
+  <div id="removed" hidden><p id="removedtext" role="status"></p><button id="again" type="button">Join again</button></div>
   <div id="a2hsSheet"><div class="card" role="dialog" aria-modal="true" aria-labelledby="a2hsTitle"><h2 id="a2hsTitle">Add to Home Screen</h2><div id="a2hsBody"></div><button class="close" id="a2hsClose">Got it</button></div></div>
 
   <div class="topbar">
@@ -241,7 +325,7 @@
     <span class="dot" id="linkdot" title="connecting…"></span><div id="status">connecting…</div>
   </div>
 
-  <div id="idle"><div id="wait">waiting for the host to pick a game…</div><div id="admin" hidden></div></div>
+  <div id="idle"><div id="wait">waiting for the host to pick a game…</div><div id="plobby" hidden></div><div id="admin" hidden></div></div>
   <button id="menu" aria-label="Admin menu">☰</button>
   <div id="sheet"><div class="card"><b>Back to the lobby?</b><span id="sheetsub" style="color:var(--muted);font-size:13px">The game ends for everyone.</span>
     <button class="yes" id="endyes">Back to lobby</button><button class="no" id="endno">Keep playing</button></div></div>
@@ -261,6 +345,11 @@
     import { MSG, assignSlots, AIM_SLOTS, hasAimStick, turnVector, padTurn } from "/shared/protocol.js";
     import { connect } from "/controller/transport.js"; // LAN: Socket.IO (loaded on demand). Hosted by the relay: a WebSocket (docs/28)
     const $ = (id) => document.getElementById(id);
+    import { safeColor } from "/controller/safe.js";
+    import { phoneLobby, mountPhoneLobby } from "/controller/lobby.js"; // choose, wait, react (docs/40 §5)
+    import { mountHostList } from "/controller/games.js";
+    import { createRemoval } from "/controller/removed.js";
+    import { REACT_GAP_MS } from "/shared/crew.js";
     const socket = await connect(); // io-like: on / emit / timeout(ms).emit; .kind is "lan" | "relayed" | "direct"
     const clamp = (n) => Math.max(-1, Math.min(1, n));
     const params = new URLSearchParams(location.search);
@@ -297,11 +386,18 @@
 
     // Stable identity that survives reconnects (FR-1.5). Opaque random token, phone-local only.
     const TOKEN_KEY = "hearth_token";
-    let token = localStorage.getItem(TOKEN_KEY);
+    let token = null; // with storage blocked it lives as long as the page
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (e) {}
     if (!token) {
       token = (crypto.randomUUID && crypto.randomUUID()) || (Date.now().toString(36) + Math.random().toString(36).slice(2));
-      localStorage.setItem(TOKEN_KEY, token);
+      try { localStorage.setItem(TOKEN_KEY, token); } catch (e) {}
     }
+
+    // The character this phone played last (docs/40): only here. It marks the card and is the server's fallback.
+    const CHAR_KEY = "hearth_char";
+    let remembered = null;
+    try { remembered = localStorage.getItem(CHAR_KEY); } catch (e) {}
+    let lastTime = remembered; // what the choice marks: not moved by a tap the server has not answered
 
     // Installed (home-screen) launch: start_url has no code, and the code changes every boot, so
     // ask for it. The app is pinned to the server it was added from (its origin); show which one,
@@ -380,15 +476,17 @@
     paintLink();
     socket.on("connect", () => {
       paintLink();
+      lost = ""; $("err").textContent = ""; // an old reason is over; if not, it is said again
       $("status").textContent = joined ? "resuming…" : "connected";
       // socket.io gave us a fresh socket after a drop — resume the same player with our token.
       if (joined) {
-        socket.emit(MSG.JOIN, { ...joined, token });
+        socket.emit(MSG.JOIN, { ...joined, token, char: remembered });
         // the server zeroes a rebound player's input; tell it what is really held now (or zero), so a stick still down isn't dropped (review I6)
         socket.emit(MSG.INPUT, sticks.length ? payload() : { dx: 0, dy: 0 });
       }
     });
-    socket.on("disconnect", () => { paintLink(); $("status").textContent = "reconnecting…"; });
+    let lost = ""; // why a seated phone is cut off: the join screen, where errors show, is hidden by then
+    socket.on("disconnect", () => { paintLink(); $("status").textContent = lost || "reconnecting…"; });
 
     $("code").addEventListener("input", () => { const c = $("code"); c.value = c.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); $("err").textContent = ""; });
     try { const n = localStorage.getItem("hearth_name"); if (n && !$("name").value) $("name").value = n.slice(0, 12); } catch (e) {}
@@ -401,77 +499,114 @@
       if (!($("name").value || "").trim()) { $("err").textContent = "Pick a name so your friends know who you are"; $("name").focus(); return; }
       try { localStorage.setItem("hearth_name", name); } catch (e) {}
       $("who").textContent = name;
-      if (socket.kind !== "lan" && socket.code !== code && !socket.setCode(code)) { $("err").textContent = "That doesn't look like a room code"; $("code").focus(); return; }
+      // also for the code it already has: after "room ended" nothing is dialling (a no-op while the socket is up)
+      if (socket.kind !== "lan" && !socket.setCode(code)) { $("err").textContent = "That doesn't look like a room code"; $("code").focus(); return; }
       joined = { code, name };
-      socket.emit(MSG.JOIN, { code, name, token });
+      socket.emit(MSG.JOIN, { code, name, token, char: remembered });
     }
 
-    socket.on(MSG.JOIN_ERR, ({ reason }) => { $("err").textContent = reason || "Could not join - check the code and try again"; const ae = $("aerr"); if (ae) ae.textContent = reason || ""; });
+    // REMOVE and BLOCK on the big screen (removed.js). The stored join is put aside, so no "connect" sends it by itself
+    const removal = createRemoval({ screen: $("removed"), text: $("removedtext"), again: $("again"), socket,
+      leave: () => { const was = joined && { joined, char: stood }; leaveRoom(); $("gate").style.display = "none"; return was; },
+      back: (was) => { joined = was.joined; picked = was.char ? { id: was.char, was: null } : null; } });
+    socket.on(MSG.REMOVED, ({ blocked, code }) => removal.show(!!blocked, code));
+    socket.on(MSG.JOIN_ERR, ({ reason, ended, again, blocked }) => {
+      if (blocked) return removal.show(true);
+      // the message was lost on the way (the relay's budget): its own word for the removal says the same
+      if (reason === "removed" && (joined || removal.out)) return removal.show(false);
+      // refused after JOIN AGAIN (full, re-coded): the join screen says why, code and name kept
+      if (removal.out) { removal.hide(); $("gate").style.display = ""; }
+      $("err").textContent = reason || "Could not join - check the code and try again";
+      const ae = $("aerr"); if (ae) ae.textContent = reason || "";
+      if (ended) return backToGate();
+      // cut off and nothing carries the game (docs/39 §3): back to the join screen, code and name kept
+      if (again) { teardownControls(); $("sheet").style.display = $("menu").style.display = "none"; $("gate").style.display = ""; }
+      if ($("gate").style.display === "none" && !(ae && !$("admin").hidden)) $("status").textContent = lost = String(reason || "");
+    });
+    function leaveRoom() {
+      joined = null; lobby = null; me.id = null; changing = false; picked = null;
+      teardownControls(); renderAdmin();
+      $("sheet").style.display = $("menu").style.display = "none";
+    }
+    function backToGate() { // the room is gone for good: back to the join screen, for the new code
+      leaveRoom(); removal.hide();
+      $("code").value = ""; $("code").readOnly = false;
+      $("gate").style.display = "";
+    }
     socket.on(MSG.JOINED, ({ id, color }) => {
-      me = { id, color };
-      $("mydot").style.background = color;
+      $("aerr").textContent = ""; // a code mistyped before is over
+      removal.hide();
+      me = { id, color: safeColor(color) || "#FFB43B" };
+      lost = "";
+      $("mydot").style.background = me.color;
       $("gate").style.display = "none";
       $("status").textContent = "in the room";
-      if (joined) localStorage.setItem(LAST_KEY, JSON.stringify({ code: joined.code, at: Date.now() }));
+      if (picked) socket.emit(MSG.CHARACTER, { id: picked.id }); // tapped while cut off: that one never arrived
+      if (joined) try { localStorage.setItem(LAST_KEY, JSON.stringify({ code: joined.code, at: Date.now() })); } catch (e) {}
       renderAdmin();
     });
 
     // ---------- admin phone (docs/20 §2): the server decides who's admin; this only draws it ----------
     let lobby = null;
+    let stood = null; // the character this phone last stood there with: the roster without it may arrive before REMOVED does
     const isAdmin = () => !!(lobby && me.id && lobby.admin === me.id);
-    socket.on(MSG.LOBBY, (m) => { lobby = m; renderAdmin(); });
+    // a lobby with live controls: the host reloaded mid-game, and its new page never sends GAME_OVER
+    socket.on(MSG.LOBBY, (m) => {
+      lobby = m;
+      // a pick is answered once the roster shows it, or anything but what it was (the roster wins)
+      const now = myChar();
+      if (now) { lastTime = remembered; stood = now; }
+      if (m.status !== "lobby" || (picked && (now === picked.id || now !== picked.was))) { changing = false; picked = null; }
+      if (m.status === "lobby" && scheme) teardownControls();
+      renderAdmin();
+    });
+
+    // ---- choose, wait, react (docs/40 §5) ----
+    let changing = false, picked = null; // picked: { id, was } from a tap until the roster answers
+    const myChar = () => (lobby && (lobby.players || []).find((p) => p.id === me.id))?.char;
+    socket.on(MSG.CHARACTER_NO, () => { picked = null; renderAdmin(); }); // picked too fast: the card goes back to who they are
+    const lobbyView = mountPhoneLobby($("plobby"), {
+      onPick(id) {
+        remembered = id;
+        try { localStorage.setItem(CHAR_KEY, id); } catch (e) {}
+        socket.emit(MSG.CHARACTER, { id }); buzz(15);
+        if (myChar() !== id) picked = { id, was: myChar() };
+        else { changing = false; picked = null; renderAdmin(); }
+      },
+      onReact(id) {
+        if (socket.connected) { socket.emit(MSG.REACT, { id }); buzz(15); } // a queued one would land late
+        lobbyView.cooldown(REACT_GAP_MS + 100); // the server times arrivals: a faster second one would be dropped
+      },
+      onChange() { changing = true; renderAdmin(); $("idle").scrollTop = 0; },
+    });
+
     function renderAdmin() {
-      const panel = $("admin"), on = isAdmin() && lobby.status === "lobby";
-      $("wait").hidden = on; panel.hidden = !on;
-      if (!on) {
-        const ad = lobby && lobby.admin && (lobby.players || []).find((p) => p.id === lobby.admin);
-        $("wait").textContent = ad ? `Waiting for ${String(ad.name).slice(0, 20)} to pick a game…` : "waiting for the host to pick a game…";
-      }
+      const model = phoneLobby({ lobby, me: me.id, remembered: lastTime, changing });
+      lobbyView.render(model, picked?.id);
+      $("idle").classList.toggle("lob", model.view !== "none");
+      const panel = $("admin"), on = isAdmin() && lobby.status === "lobby" && model.view !== "choose";
+      $("wait").hidden = on || model.view !== "none"; panel.hidden = !on;
+      if (!$("wait").hidden) $("wait").textContent = model.waitingFor || "waiting for the host to pick a game…";
       const menu = isAdmin() && lobby.status === "playing";
       $("menu").style.display = menu ? "block" : "none";
       document.body.classList.toggle("adm", menu);
-      if (!on) return;
-      panel.replaceChildren();
-      const tag = document.createElement("div"); tag.className = "tag"; tag.textContent = "★ You're the host";
-      const h = document.createElement("h2"); h.textContent = "Pick a game";
-      const grid = document.createElement("div"); grid.className = "games";
-      const people = (lobby.players || []).length;
-      for (const gm of lobby.games || []) {
-        const b = document.createElement("button"); b.className = "game";
-        const th = document.createElement("span"); th.className = "thumb";
-        if (typeof gm.thumbnail === "string" && gm.thumbnail.startsWith("/games/")) th.style.backgroundImage = `url("${encodeURI(gm.thumbnail)}")`;
-        const info = document.createElement("span"); info.className = "info";
-        info.textContent = String(gm.name || gm.id);
-        const sm = document.createElement("small");
-        sm.textContent = `${gm.minPlayers}–${gm.maxPlayers} players${gm.bots ? " · bots ok" : ""}${people < gm.minPlayers ? " · need more" : ""}`;
-        if ((gm.tags || []).includes("online")) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = " · 🌍 great online"; sm.appendChild(bd); }
-        info.appendChild(sm);
-        const go = document.createElement("span"); go.className = "go"; go.textContent = "START";
-        b.append(th, info, go);
-        b.onclick = () => { const ae = $("aerr"); if (ae) ae.textContent = ""; socket.emit(MSG.START, { id: gm.id }); };
-        grid.appendChild(b);
-      }
-      const bots = document.createElement("div"); bots.className = "bots";
-      for (const p of (lobby.players || []).filter((x) => x.bot)) {
-        const c = document.createElement("button"); c.className = "chip"; c.textContent = `${String(p.name).slice(0, 12)} ✕`;
-        c.onclick = () => socket.emit(MSG.KICK, { playerId: p.id });
-        bots.appendChild(c);
-      }
-      const add = document.createElement("button"); add.className = "addbot"; add.textContent = "+ Add bot";
-      add.onclick = () => socket.emit(MSG.ADD_BOT, {});
-      bots.appendChild(add);
-      const err = document.createElement("div"); err.id = "aerr";
-      panel.append(tag, h, grid, bots, err);
+      if (on) hostList.render(lobby);
     }
+    const hostList = mountHostList($("admin"), {
+      onStart: (id) => socket.emit(MSG.START, { id }),
+      onKick: (playerId) => socket.emit(MSG.KICK, { playerId }),
+      onAddBot: () => socket.emit(MSG.ADD_BOT, {}),
+    });
     $("menu").onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); $("sheet").style.display = "flex"; };
     $("endno").onclick = () => { $("sheet").style.display = "none"; };
     $("endyes").onclick = () => { $("sheet").style.display = "none"; socket.emit(MSG.END); };
 
     // the room doesn't re-broadcast the lobby when a game starts, so the admin's ☰ follows these too
-    const setStatus = (st) => { if (lobby) { lobby.status = st; renderAdmin(); } };
-    socket.on(MSG.GAME_START, ({ controls }) => { buildControls(controls); setStatus("playing"); });
+    const setStatus = (st) => { if (lobby) { lobby.status = st; if (st === "playing") { changing = false; picked = null; } renderAdmin(); } };
+    socket.on(MSG.GAME_START, ({ controls }) => { $("aerr").textContent = ""; buildControls(controls); setStatus("playing"); });
     socket.on(MSG.CONTROLS, ({ scheme: s }) => buildControls(s));
-    socket.on(MSG.GAME_OVER, () => { teardownControls(); setStatus("lobby"); });
+    // no redraw here: the roster is from before the start. The LOBBY right behind this one draws the lobby.
+    socket.on(MSG.GAME_OVER, () => teardownControls());
 
     // ---------- controls built from the active game's scheme ----------
     function buildControls(s) {
@@ -490,7 +625,7 @@
       for (const b of scheme.buttons || []) {
         const el = document.createElement("button");
         el.className = "cbtn"; el.textContent = b.label || b.id;
-        if (b.color) el.style.setProperty("--c", b.color);
+        if (safeColor(b.color)) el.style.setProperty("--c", safeColor(b.color));
         wireButton(el, b);
         wrap.appendChild(el);
       }
@@ -508,11 +643,11 @@
       if (hasTilt(sc)) {
         const tb = document.createElement("button");
         tb.id = "tiltbtn"; tb.textContent = tiltOn ? "TILT ON" : "TILT"; if (tiltOn) tb.classList.add("on");
-        if (!motionOK) { tb.classList.add("na"); tb.title = "Tilt needs HTTPS (npm run share) or the Hearth app"; }
+        if (!motionOK) { tb.classList.add("na"); tb.title = "Tilt needs HTTPS (npm run share) or the Back Alley Arcade app"; }
         tb.addEventListener("pointerdown", (e) => { e.stopPropagation(); }); // never spawn a stick under it
         tb.addEventListener("click", (e) => { // a click is a user gesture, which iOS needs for the motion prompt
           e.preventDefault(); e.stopPropagation();
-          if (!motionOK) { $("status").textContent = "tilt needs HTTPS (npm run share) or the Hearth app"; return; }
+          if (!motionOK) { $("status").textContent = "tilt needs HTTPS (npm run share) or the Back Alley Arcade app"; return; }
           const ask = webMotion && !tiltOn && typeof DeviceOrientationEvent.requestPermission === "function";
           if (!ask) { setTilt(!tiltOn); buzz(12); return; }
           DeviceOrientationEvent.requestPermission().then((r) => {
@@ -525,7 +660,7 @@
       for (const { button: b, slot } of assignSlots(sc.buttons || [], aim ? AIM_SLOTS : undefined)) {
         const el = document.createElement("button");
         el.className = `gbtn ${slot}`; el.textContent = b.label || b.id; el.dataset.slot = slot;
-        if (b.color) el.style.setProperty("--c", b.color);
+        if (safeColor(b.color)) el.style.setProperty("--c", safeColor(b.color));
         wireButton(el, b);
         $(slot === "l1" || slot === "r1" ? "shoulders" : "face").appendChild(el);
       }
@@ -615,6 +750,7 @@
     socket.on(MSG.PANEL, (p) => { if (scheme && scheme.panel) renderPanel(p && typeof p === "object" ? p : null); });
 
     function teardownControls(keepTilt = false) {
+      scheme = null;
       $("panel").style.display = "none"; renderPanel(null);
       if (tiltOn && !keepTilt) setTilt(false);
       const tb = $("tiltbtn"); if (tb) tb.remove();
@@ -751,12 +887,16 @@
         lastBuzz = hc.n;
       }
       if (!scheme || !scheme.readout || !scheme.readout.length) return;
-      $("readout").innerHTML = scheme.readout.map((k) => `${k} <b>${fmt(mine[k])}</b>`).join(" · ");
+      $("readout").replaceChildren(...scheme.readout.flatMap((k, i) => { // built, not parsed: names and values are the host's
+        const b = document.createElement("b"); b.textContent = fmt(mine[k]);
+        return [i ? ` · ${k} ` : `${k} `, b];
+      }));
       if (typeof mine.hp === "number") { if (lastHp !== null && mine.hp < lastHp - 0.5) buzz(mine.downed ? [80, 40, 120] : 30); lastHp = mine.hp; }
     });
     function fmt(v) { return typeof v === "number" ? Math.round(v) : v == null ? "—" : v; }
 
     setInterval(() => {
+      if (!me.id) return; // not joined: nothing to measure, and over the relay every frame counts (docs/39)
       const t0 = performance.now();
       socket.timeout(1000).emit(MSG.PING, () => { $("latency").textContent = Math.round(performance.now() - t0) + " ms"; });
     }, 1500);

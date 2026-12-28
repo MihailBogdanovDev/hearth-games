@@ -1,22 +1,23 @@
 // @ts-check
-// Bonk Brawl signature projectiles (docs/34 §5.3): one per owner, 6 m/s along the owner's facing at chest height.
-// The server spawns one when a SIG_PROJ reaches its first active tick. Hits go through hit.js applyHit.
+// Bonk Brawl thrown specials (docs/34 §5.3): one per owner, 6 m/s along the owner's facing at chest height.
+// The server spawns one when a move with `proj` reaches its first active tick. Hits go through hit.js applyHit.
 
-import { PROJ_SPEED, TICK } from "./moves.js";
+import { movesOf, PROJ_SPEED, TICK } from "./moves.js";
 import { PUSH_W, STAGE_HALF } from "./fighter.js";
 import { applyHit, hurtable, hurtbox, overlaps } from "./hit.js";
 
 export const PROJ_Y = 0.6;    // R16: a jump clears it for most of its arc
 export const PROJ_HALF = 0.15; // half width and half height of the prop
 
-/** @typedef {{ x: number, y: number, dir: 1|-1, owner: string, born: number }} Projectile
+/** @typedef {{ x: number, y: number, dir: 1|-1, owner: string, born: number, move: import("./moves.js").MoveId }} Projectile
  * @typedef {import("./fighter.js").Fighter} Fighter
  * @typedef {import("./hit.js").HitEvent} HitEvent */
 
-/** @param {Projectile[]} list @param {Fighter} owner @param {number} tick @returns {Projectile|null} null while the owner's is still alive */
-export function spawn(list, owner, tick) {
-  if (list.some((p) => p.owner === owner.id)) return null;
-  const p = { x: owner.x + owner.facing * PUSH_W / 2, y: PROJ_Y, dir: owner.facing, owner: owner.id, born: tick };
+/** @param {Projectile[]} list @param {Fighter} owner @param {number} tick @param {import("./moves.js").MoveId} move the one being performed (it has `proj`)
+ * @returns {Projectile|null} null while the owner's is still alive, or when the owner has nothing to throw */
+export function spawn(list, owner, tick, move) {
+  if (!movesOf(owner.char)[move].proj || list.some((p) => p.owner === owner.id)) return null;
+  const p = { x: owner.x + owner.facing * PUSH_W / 2, y: PROJ_Y, dir: owner.facing, owner: owner.id, born: tick, move };
   list.push(p);
   return p;
 }
@@ -42,7 +43,7 @@ export function stepProjectiles(list, fighters, tick) {
     const box = { x0: p.x - PROJ_HALF, x1: p.x + PROJ_HALF, y0: p.y - PROJ_HALF, y1: p.y + PROJ_HALF };
     for (const f of fighters) {
       if (f === owner || !hurtable(f) || !overlaps(box, hurtbox(f))) continue;
-      out.push(...applyHit(owner, f, "SIG_PROJ", tick, { pushback: false, connect: false, dir: p.dir })); dead.add(p); break;
+      out.push(...applyHit(owner, f, p.move, tick, { pushback: false, connect: false, dir: p.dir })); dead.add(p); break;
     }
   }
   for (let i = list.length - 1; i >= 0; i--) if (dead.has(list[i])) list.splice(i, 1);

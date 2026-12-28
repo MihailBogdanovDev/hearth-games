@@ -1,7 +1,7 @@
 {
   "name": "hearth",
   "version": "1.0.0",
-  "description": "Hearth — a local-first website of couch co-op games. Big screen is the world, phones are the controllers.",
+  "description": "Back Alley Arcade — a local-first website of couch co-op games. Big screen is the world, phones are the controllers.",
   "type": "module",
   "engines": {
     "node": ">=22"

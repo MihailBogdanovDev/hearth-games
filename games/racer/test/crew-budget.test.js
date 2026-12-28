@@ -8,6 +8,7 @@ import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseGlb, triangleCount } from "../tools/glb.js";
 import { CREW_IDS } from "../tools/build-crew.js";
+import { CREW_V2, skinPath } from "../screen/crew-pick.js";
 
 const IDS = CREW_IDS;
 
@@ -33,10 +34,12 @@ const nodeByName = (/** @type {any} */ json, /** @type {string} */ n) => json.no
 const jointNames = (/** @type {any} */ json) => json.skins[0].joints.map((/** @type {number} */ i) => json.nodes[i].name);
 const near = (/** @type {number[] | undefined} */ a, /** @type {number[]} */ b) => (a || b.map((_, i) => (i === 3 ? 1 : 0))).every((x, i) => Math.abs(x - b[i]) <= 1e-4);
 
-
-for (const id of IDS) {
-  test(`${id}: one material crew, no images, vertex colour + kit + region + skin on every primitive, within budget`, () => {
-    const file = path(`${id}_skin.glb`);
+// the shipped cast, then the v2 trial skins (docs/36): the same contract
+const SETS = /** @type {const} */ ([["", IDS, (/** @type {string} */ id) => path(`${id}_skin.glb`)],
+  ["v2 ", CREW_V2, (/** @type {string} */ id) => fileURLToPath(new URL(`../assets/${skinPath(id, "v2")}`, import.meta.url))]]);
+for (const [tag, ids, skin] of SETS) for (const id of ids) {
+  test(`${tag}${id}: one material crew, no images, vertex colour + kit + region + skin on every primitive, within budget`, () => {
+    const file = skin(id);
     const { json, bin } = parseGlb(readFileSync(file));
     assert.deepEqual(json.materials.map((/** @type {any} */ m) => m.name), ["crew"]);
     assert.ok(!json.images?.length && !json.textures?.length, "no images / textures");
@@ -72,8 +75,8 @@ for (const id of IDS) {
     assert.ok(anyShirt, "at least one vertex has _KIT 1 (the shirt)");
   });
 
-  test(`${id}: the 53 shared joints in anims.glb order with the same rest pose; extra bones only after them, prefixed SPR_; the node layout`, () => {
-    const { json } = parseGlb(readFileSync(path(`${id}_skin.glb`)));
+  test(`${tag}${id}: the 53 shared joints in anims.glb order with the same rest pose; extra bones only after them, prefixed SPR_; the node layout`, () => {
+    const { json } = parseGlb(readFileSync(skin(id)));
     const want = jointNames(anims.json), got = jointNames(json);
     assert.equal(want.length, 53);
     assert.deepEqual(got.slice(0, 53), want, "first 53 joints");

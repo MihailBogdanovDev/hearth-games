@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createBot, botIntent, LEVELS, RUBBER, VIEW_LAG } from "../ai.js";
+import { createBot, botIntent, useOf, LEVELS, RUBBER, VIEW_LAG } from "../ai.js";
+import { movesOf } from "../moves.js";
 import { simMatch } from "../server.js";
 import { mulberry } from "./sim-harness.js";
 
@@ -73,7 +74,7 @@ test("bots act only via press / block / stick", () => {
   const states = ["idle", "walk", "attack", "blockstun", "hitstun", "knockdown", "getup", "air", "land"];
   for (let t = 0; t < 1500; t++) {
     const it = botIntent(bot, { tick: t, me: me({ x: -2 + rng() * 4, state: states[(rng() * states.length) | 0], meter: rng() < 0.2 ? 1000 : 600, guard: rng() * 100 }),
-      opp: opp({ x: -2 + rng() * 4, state: states[(rng() * states.length) | 0], move: ["L1", "L3", "H", "RUSH", "SWEEP", "SIG_PROJ"][(rng() * 6) | 0], mt: (rng() * 20) | 0, seq: (rng() * 5) | 0, air: rng() < 0.2, block: rng() < 0.3 }) }, t + VIEW_LAG);
+      opp: opp({ x: -2 + rng() * 4, state: states[(rng() * states.length) | 0], move: ["L1", "L3", "H", "RUSH", "SWEEP", "S_OWN"][(rng() * 6) | 0], mt: (rng() * 20) | 0, seq: (rng() * 5) | 0, air: rng() < 0.2, block: rng() < 0.3 }) }, t + VIEW_LAG);
     for (const k of Object.keys(it)) assert.ok(["press", "block", "stick"].includes(k), `unexpected intent field ${k}`);
     if (it.press) { seen.add(it.press.button); assert.ok(["punch", "heavy", "special", "ult"].includes(it.press.button)); assert.ok(Number.isFinite(it.press.dx) && Number.isFinite(it.press.dy)); }
     if (it.stick) assert.ok(Math.abs(it.stick.x) <= 1 && Math.abs(it.stick.y) <= 1);
@@ -202,4 +203,48 @@ test("R42: no input reading: a bot's intents are the same whether or not the opp
   const held = run(true), free = run(false);
   assert.deepEqual(held, free);
   assert.ok(held.some((x) => x.includes('"punch"') && x.includes('"block":true')), "the grab still comes (on what is visible)");
+});
+
+test("a bot playing silk pokes from beyond the shared L1 reach (it reads its own move table)", () => {
+  const punches = (char) => {
+    let n = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const bot = createBot("counter", "normal", mulberry(seed));
+      for (let i = 0; i < 12; i++) if (botIntent(bot, { tick: i, me: me({ char }), opp: opp({ x: 1.8 }) }, i + VIEW_LAG).press?.button === "punch") n++;
+    }
+    return n;
+  };
+  assert.equal(punches("ringo"), 0, "1.8 m is out of the shared string's range: it walks in");
+  assert.ok(punches("silk") > 0);
+});
+
+test("its second punch landed: Snaps' bot often ends with a sure special (TAIL WHIP or GATOR CHOMP); not without the hit, and the others do not", () => {
+  const ends = (persona, char, oppState) => {
+    const got = new Set(); let n = 0;
+    for (let s = 1; s <= 200; s++) {
+      const bot = createBot(persona, "normal", mulberry(s * 7));
+      const it = botIntent(bot, { tick: 0, me: me({ char, state: "attack", move: "L2", mt: 4, seq: 2 }), opp: opp({ x: 0.9, state: oppState }) }, VIEW_LAG);
+      if (it.press?.button === "special") { n++; got.add(it.press.dy < 0 ? "S_UP" : "S_OWN"); }
+    }
+    return { n, got: [...got].sort() };
+  };
+  const snaps = ends("rushdown", "snaps", "hitstun");
+  assert.ok(snaps.n > 130, `${snaps.n}`); assert.deepEqual(snaps.got, ["S_OWN", "S_UP"]);
+  for (const id of snaps.got) assert.equal(useOf(movesOf("snaps")[id]).sure, true);
+  assert.equal(ends("rushdown", "snaps", "idle").n, 0, "a whiff");
+  assert.equal(ends("brawler", "christy", "hitstun").n, 0);
+});
+
+test("the bot starts DEATH ROLL only from where its grab still reaches a standing target", () => {
+  const m = movesOf("snaps").S_FWD, catches = 0.6 + m.reach + (m.travel * (m.startup + m.active - 1)) / (m.startup + m.active);
+  assert.ok(Math.abs(catches - 2.6125) < 1e-9);
+  const rolls = (dist) => {
+    let n = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const bot = createBot("rushdown", "normal", mulberry(seed));
+      for (let t = 0; t < 40; t++) { const it = botIntent(bot, { tick: t, me: me({ char: "snaps" }), opp: opp({ x: dist, char: "riot" }) }, t + VIEW_LAG); if (it.press?.button === "special" && it.press.dx === 1) n++; }
+    }
+    return n;
+  };
+  assert.ok(rolls(catches - 0.02) > 0); assert.equal(rolls(catches + 0.02), 0);
 });

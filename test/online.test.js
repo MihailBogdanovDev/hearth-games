@@ -87,7 +87,7 @@ test("pickRegistry: env beats config, HEARTH_TUNNEL=cloudflared forces the tunne
 });
 
 test("the shipped config points at the deployed relay (R11)", () => {
-  assert.deepEqual(loadConfig(), { registryUrl: "https://hearth-relay.hearth-couch.workers.dev" });
+  assert.deepEqual(loadConfig(), { registryUrl: "https://backalleyarcade.com" });
 });
 
 test("makeStarter: no registry -> the tunnel, with the bound port", async () => {

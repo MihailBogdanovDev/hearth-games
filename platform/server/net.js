@@ -5,13 +5,20 @@
 import { MSG, readInput, hasAimStick, cleanActionData } from "../../shared/protocol.js";
 import { publicPlayer } from "./players.js";
 import { MEMBERS, SCREENS } from "./rooms.js";
-import { shelf } from "./registry.js";
+import { shelf } from "./shelf.js";
 import { makeLimiter, Bucket } from "./ratelimit.js";
 import { screenAllowed } from "./hostlock.js";
 import { badName } from "./names.js";
 import { bridgeRtc } from "./rtcbridge.js";
 
 const MAX_VIEWERS = 8; // remote watchers of the big screen (docs/22 §2)
+
+// The default host rule: only a screen on this computer may host (#119): never a phone, a LAN device or a tunnel visitor.
+// An rtc/relay conn is a phone by construction, however its handshake looks (docs/28 §Joining, Review Focus 2).
+const onThisComputer = (/** @type {import("./hub.js").Conn} */ conn) => conn.kind === "lan"
+  && screenAllowed({ address: conn.handshake.address, headers: conn.handshake.headers, allowLan: process.env.HEARTH_LAN_SCREEN === "1" });
+
+const CLOSE_AFTER_MS = 500; // a removed phone has read why by then (and drops the line itself)
 
 /**
  * @param {{
@@ -23,9 +30,10 @@ const MAX_VIEWERS = 8; // remote watchers of the big screen (docs/22 §2)
  *   online?: { set: (on: boolean) => Promise<void> },
  *   wifi?: { handle: (p: unknown) => Promise<string | null> },
  *   port?: () => number, // the bound port (it may differ from PORT after a busy-port fallback)
+ *   canHost?: (conn: import("./hub.js").Conn) => boolean, // who may be the big screen; the tab host injects its own (docs/38 §2)
  * }} deps
  */
-export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, online, wifi, port }) {
+export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, online, wifi, port, canHost = onThisComputer }) {
   room.shelf = shelf(games); // the admin phone's game picker (docs/20 §2)
   // Online (through a tunnel) a new socket is free, so the per-conn join limit doesn't stop code guessing:
   // wrong codes are also limited per internet address and in total (review #4).
@@ -50,15 +58,12 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
     conn.on(MSG.HELLO, async (p) => {
       // a remote friend watching the screen (docs/22 §2): read-only, needs the code, never host (even from this computer)
       if (p && p.watch === true) {
-        // viewers are lan-only for now: an rtc/relay conn has no browser-on-the-host-network story yet (docs/28 §Transport seam)
-        if (conn.kind !== "lan") return conn.emit(MSG.JOIN_ERR, { reason: "watch from a browser on the same network as the host" });
+        // a viewer needs a direct path: lan or rtc. The relay bills every message and state is per tick (docs/35 §3)
+        if (conn.kind === "relay") return conn.emit(MSG.JOIN_ERR, { reason: "watching needs a direct connection" });
         return watch(p);
       }
-      // only a screen on this computer may host (#119): never a phone, a LAN device or a tunnel visitor
-      const hs = conn.handshake;
-      // an rtc/relay conn is a phone by construction, however its handshake looks (docs/28 §Joining, Review Focus 2)
-      if (conn.kind !== "lan" || !screenAllowed({ address: hs.address, headers: hs.headers, allowLan: process.env.HEARTH_LAN_SCREEN === "1" })) {
-        return conn.emit(MSG.JOIN_ERR, { reason: "the big screen must run on the host computer — open http://localhost" + `:${port ? port() : process.env.PORT || 5252}` + " there" });
+      if (!canHost(conn)) {
+        return conn.emit(MSG.JOIN_ERR, { reason: "the big screen must run on the host computer — open http://localhost" + `:${port ? port() : globalThis.process?.env.PORT || 5252}` + " there" });
       }
       const prev = room.hostSocketId;
       room.hostSocketId = conn.id; // the latest local screen (e.g. a reload) is the host
@@ -91,7 +96,7 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
     // ---- controller joins (or resumes) ----
     conn.on(MSG.JOIN, (p) => {
       if (!limit.allow("join")) return conn.emit(MSG.JOIN_ERR, { reason: "too many attempts — slow down" });
-      const { code, name, token } = p || {};
+      const { code, name, token, char } = p || {};
       const via = conn.via;
       const gb = via.remote ? guessBucket(via.ip || "?") : null;
       if (gb && (!gb.ready() || !allGuesses.ready())) return conn.emit(MSG.JOIN_ERR, { reason: "too many attempts — try again in a minute" });
@@ -100,14 +105,17 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
       const id = String(token || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || conn.id;
       // a seated player resuming keeps working after the room was re-coded (going online): the token is the secret
       const resuming = room.players.has(id) && !room.players.get(id)?.bot;
-      if (!resuming && String(code || "").toUpperCase().trim() !== room.code) {
+      // before the code: a blocked phone hears so also after the room was re-coded
+      if (room.banned.has(id)) return conn.emit(MSG.JOIN_ERR, { reason: "you can't come back to this room", blocked: true });
+      // removed here before: it may not have heard of a re-code, so its old code still does, until it is back in
+      if (!resuming && !room.removed.has(id) && String(code || "").toUpperCase().trim() !== room.code) {
         if (gb) { gb.take(); allGuesses.take(); }
         return conn.emit(MSG.JOIN_ERR, { reason: "wrong room code" });
       }
       if (!resuming && badName(name)) return conn.emit(MSG.JOIN_ERR, { reason: "pick another name" });
-      if (via.remote && via.ip && room.banned.has(via.ip)) return conn.emit(MSG.JOIN_ERR, { reason: "you were removed from this room" });
-      const { player, error } = room.join(id, conn.id, name, via);
+      const { player, error } = room.join(id, conn.id, name, via, char);
       if (error || !player) return conn.emit(MSG.JOIN_ERR, { reason: error || "could not join" });
+      room.removed.delete(id);
       conn.join(MEMBERS); // only now does this socket hear the room
       conn.emit(MSG.JOINED, { id: player.id, slot: player.slot, color: player.color });
       // If a game is already running, hand the (re)joiner its controls immediately.
@@ -147,17 +155,20 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
       if (room.status === "playing") room.endGame({ aborted: true });
     });
 
-    // ---- host kicks a player; the admin phone may only remove bots ----
+    // ---- host removes or blocks a player; the admin phone may only remove bots ----
     conn.on(MSG.KICK, (p) => {
-      const { playerId } = p || {};
-      if (!isHost()) {
-        const target = room.byId(playerId);
-        if (!target || !target.bot || !canLobby()) return;
-      }
+      const { playerId, block } = p || {};
       const target = room.byId(playerId);
-      if (isHost() && target && target.remote && target.ip) room.banned.add(target.ip); // online: no straight-back rejoin
+      if (!isHost() && (!target || !target.bot || !canLobby())) return;
+      // by phone, never by address (a whole living room shares one); without `block` nothing is remembered
+      const blocked = block === true && !!target && !target.bot;
+      if (target && !target.bot) room.noteRemoved(target.token, blocked);
       const connId = room.removePlayer(playerId); // playerId is the public id (never the rejoin token)
-      if (connId) hub.get(connId)?.close();
+      const phone = connId ? hub.get(connId) : undefined;
+      if (phone) { // told first, cut off a moment later: the close must not overtake the message on another path
+        phone.emit(MSG.REMOVED, blocked ? { blocked } : { blocked, code: room.code }); // the code now: it may have changed since it joined
+        setTimeout(() => phone.close(), CLOSE_AFTER_MS);
+      }
       room.broadcastLobby();
     });
 
@@ -168,6 +179,20 @@ export function wire({ hub, room, games, roomInfo, hostRoomInfo = roomInfo, onli
       const { error } = room.addBot();
       if (error) return conn.emit(MSG.JOIN_ERR, { reason: error });
       room.broadcastLobby();
+    });
+
+    // ---- lobby: who am I, and reactions (docs/40). Only ever the sender's own player; over the limit is dropped ----
+    conn.on(MSG.CHARACTER, (v) => {
+      const p = room.player(conn.id);
+      const was = p?.char;
+      if (!limit.allow("lobby") || (v?.id !== was && !limit.allow("pick"))) return conn.emit(MSG.CHARACTER_NO, {});
+      if (p && room.setChar(p, v?.id) && p.char !== was) room.broadcastLobby();
+    });
+
+    conn.on(MSG.REACT, (v) => {
+      if (!limit.allow("lobby")) return;
+      const p = room.player(conn.id);
+      if (p && room.react(p, v?.id)) hub.to(SCREENS).emit(MSG.REACTED, { playerId: p.id, id: v.id });
     });
 
     // ---- controller intents (routed to the active game for THIS player) ----

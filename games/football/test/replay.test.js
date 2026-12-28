@@ -38,6 +38,11 @@ test("buffer keeps ~6 s, is hard-capped, and stores slim copies", () => {
   assert.equal(flood.size, 50, "cap holds even with a fast clock");
 });
 
+test("a replay frame keeps each body's look, so the replay shows the same character", () => {
+  const s = st(1); Object.assign(s.players[0], { look: "silk" });
+  assert.equal(slim(s).players[0].look, "silk");
+});
+
 test("buffer ignores junk, restarts on a backwards clock, freeze needs 2 frames", () => {
   const b = createBuffer();
   b.push(null, 0); b.push({}, 1); b.push(st(1), NaN);

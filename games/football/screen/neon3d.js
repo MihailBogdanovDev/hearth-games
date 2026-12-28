@@ -11,6 +11,8 @@ import { createActors, makeInPlace, CHARS } from "./actors3d.js";
 import { createDribble, stepDribble } from "./dribble3d.js";
 import { IMPACT_R, METEOR_WARN } from "../events.js";
 import { createPacer } from "./pace.js";
+import { loadSkin } from "./crew-pick.js";
+import { releaseShared } from "./release.js";
 // comic.js (the default look, docs/30 §8) is imported only when Comic is on: with ?look=plain none of it loads and nothing below changes
 
 const RIPPLE_LEN = 1.2;
@@ -18,13 +20,15 @@ const RIPPLE_LEN = 1.2;
 const MAX_RATIO = 2;
 
 /** Load the crew: six skins + the trimmed animation file, clips made in-place and checked against what anim3d may ask for.
- * @param {string} base folder URL of assets/crew3d/ */
-export async function loadCrew(base) {
+ * @param {string} base folder URL of assets/crew3d/ @param {"v1" | "v2"} [crew] the skins (crew-pick.js) */
+export async function loadCrew(base, crew = "v1") {
   const loader = new THREE.GLTFLoader();
   const get = (/** @type {string} */ f) => loader.loadAsync(new URL(f, base).href);
   // celebrate.glb (the six personal celebrations, docs/32 §8) is optional: a failed load warns once and the actors fall back to MX_Victory
   const celebrate = get("celebrate.glb").catch((/** @type {any} */ err) => { console.warn("couch cup: celebrate.glb failed to load, using the shared celebration.", err instanceof Error ? err.message : err); return null; });
-  const [anims, cel, ...list] = await Promise.all([get("anims.glb"), celebrate, ...CHARS.map((c) => get(`${c}_skin.glb`))]);
+  /** @type {Set<string>} the characters whose v2 skin really loaded (a failed one falls back to v1 and stays out) */ const v2 = new Set();
+  const skin = (/** @type {string} */ c) => loadSkin((p) => get(`../${p}`).then((/** @type {any} */ g) => (p.startsWith("crew3d_v2/") && v2.add(c), g)), c, crew); // skin paths are under assets/, one folder up
+  const [anims, cel, ...list] = await Promise.all([get("anims.glb"), celebrate, ...CHARS.map(skin)]);
   const skins = /** @type {Record<string, any>} */ (Object.fromEntries(CHARS.map((c, i) => [c, list[i]])));
   let hips = null; // every skin shares the rig, so any one gives the hips' rest pose
   list[0].scene.traverse((/** @type {any} */ o) => { if (o.name === "DEF-hips") hips = o; });
@@ -33,7 +37,7 @@ export async function loadCrew(base) {
   const clips = makeInPlace([...anims.animations, ...(cel ? cel.animations : [])], /** @type {any} */ (hips).position);
   const missing = CLIPS_NEEDED.filter((n) => !clips.some((/** @type {any} */ c) => c.name === n));
   if (missing.length) throw new Error(`crew3d: anims.glb is missing ${missing.join(", ")}`);
-  return { skins, clips: Object.fromEntries(clips.map((/** @type {any} */ c) => [c.name, c])) };
+  return { skins, clips: Object.fromEntries(clips.map((/** @type {any} */ c) => [c.name, c])), v2 };
 }
 
 /** @param {any} gltf */
@@ -47,7 +51,7 @@ function disposeGltf(gltf) {
 /**
  * @param {HTMLElement} root the screen's mount element; the WebGL canvas goes underneath its other children
  * @param {import("./cam3d.js").Dims} dims the court as the state describes it
- * @param {{ base: string, safeName: (n: unknown, max: number) => string, onLost?: () => void, comic?: boolean, reduced?: () => boolean }} opts comic: the Comic look (index.js passes true unless ?look=plain); reduced: prefers-reduced-motion (no hit burst)
+ * @param {{ base: string, safeName: (n: unknown, max: number) => string, onLost?: () => void, comic?: boolean, reduced?: () => boolean, crew?: "v1" | "v2" }} opts crew: the skins (v2 unless ?crew=v1); comic: the Comic look (index.js passes true unless ?look=plain); reduced: prefers-reduced-motion (no hit burst)
  */
 export async function createNeon3d(root, dims, opts) {
   const canvas = document.createElement("canvas");
@@ -58,7 +62,7 @@ export async function createNeon3d(root, dims, opts) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !comicMod, alpha: false, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
   /** @type {Awaited<ReturnType<typeof loadCrew>>} */ let assets;
-  try { assets = await loadCrew(opts.base); } catch (err) { renderer.dispose(); throw err; }
+  try { assets = await loadCrew(opts.base, opts.crew); } catch (err) { renderer.dispose(); throw err; }
   if (root.firstChild && root.insertBefore) root.insertBefore(canvas, root.firstChild); else root.appendChild(canvas);
 
   const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.1, 240);
@@ -70,14 +74,14 @@ export async function createNeon3d(root, dims, opts) {
   let court = createCourt(dims, courtOpts), actors = createActors({ scene: court.scene, assets, blob: court.blob }), dribble = createDribble();
   let dimsKey = `${dims.w}x${dims.h}`, curDims = dims;
   const rig = createRig();
-  let W = 1, H = 1, aspect = 16 / 9, ratio = Math.min(MAX_RATIO, globalThis.devicePixelRatio || 1), lost = false, hidden = false, lookKey = "";
+  let W = 1, H = 1, aspect = 16 / 9, ratio = Math.min(MAX_RATIO, globalThis.devicePixelRatio || 1), lost = false, closed = false, hidden = false, lookKey = "";
   let lastKind = "", lastPass = -1, lastTc = -1, dark = 0, warmedKey = "", primePending = false;
   /** @type {{ springMs: number, fps: number, ratio: number, frames: number, ms: number, lowered: number, cast: Record<string, any>, ball: null | Record<string, any>, project: (x: number, y: number, z?: number) => { x: number, y: number, d: number, s: number } }} */
   const stats = { springMs: 0, fps: 0, ratio, frames: 0, ms: 0, lowered: 0, cast: {}, ball: null, project: (x, y, z) => api.project(x, y, z) };
   /** @type {any} */ (stats).pace = pacer.stats; // frames that waited for the GPU / fence sets dropped (diagnostics)
   if (comic) { /** @type {any} */ (stats).comic = comic.stats; /** @type {any} */ (stats).comicApi = comic; } // Comic: patched / primed counts (diagnostics)
   /** @type {any} */ (globalThis).__couch3d = stats; // diagnostics only: the fps and pixel ratio the loop is running at, and (docs/27 §7.2) what each body plays
-  canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); });
+  canvas.addEventListener("webglcontextlost", (e) => { if (closed) return; e.preventDefault(); lost = true; if (opts.onLost) opts.onLost(); }); // closed: dispose() dropped the context itself
 
   /** (Re)build the scene when the court's size changes (it never does mid-match). @param {import("./cam3d.js").Dims} d */
   function ensureCourt(d) {
@@ -250,6 +254,9 @@ export async function createNeon3d(root, dims, opts) {
       }
     },
     dispose() {
+      closed = true;
+      if (/** @type {any} */ (globalThis).__couch3d === stats) /** @type {any} */ (globalThis).__couch3d = undefined; // it reaches the whole match
+      releaseShared(renderer, [court.scene]);
       actors.dispose(); court.dispose(); bursts?.dispose(); comic?.dispose(); pacer.dispose();
       for (const g of Object.values(assets.skins)) disposeGltf(g);
       renderer.dispose();

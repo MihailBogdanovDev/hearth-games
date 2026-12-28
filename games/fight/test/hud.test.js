@@ -1,20 +1,21 @@
 // hud.js / fx.js / cine.js (docs/34 §7): pure maths plus draws against a recording 2D context (Node has no canvas).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barFill, pips, clockText, capText, callout, meterPulse, heldState, drawHud, CALLOUT_H } from "../screen/hud.js";
-import { createFx, burstFor, shakePx, shakeOffset, POW_SCALE, SHAKE } from "../screen/fx.js";
+import { barFill, pips, clockText, capText, callout, meterPulse, heldState, drawHud, burstSpot, CORNER, CALLOUT_H } from "../screen/hud.js";
+import { createFx, burstFor, callName, shakePx, shakeOffset, POW_SCALE, SHAKE } from "../screen/fx.js";
 import { freezeOf, cineOn, cineSeconds, ultShot, victimsOf, HELD_EVENTS, createHold } from "../screen/cine.js";
-import { ULT_IMPACT_S } from "../screen/cam3d.js";
+import { ULT_IMPACT_S, sideCam, ndc } from "../screen/cam3d.js";
+import { NAMES } from "../names.js";
 import { readFileSync } from "node:fs";
 
 /** A 2D context that records every call: texts (with the font size set before each), arcs, and a log of everything. */
-function rec() {
+function rec(em = 0) {
   const log = /** @type {string[]} */ ([]), texts = /** @type {string[]} */ ([]), sized = /** @type {{ t: string, px: number }[]} */ ([]), rects = /** @type {any[][]} */ ([]);
   let font = "";
   const g = new Proxy({}, {
     get(_t, k) {
       if (k === "log") return log; if (k === "texts") return texts; if (k === "sized") return sized; if (k === "rects") return rects;
-      if (k === "measureText") return (/** @type {string} */ s) => ({ width: String(s).length * 8 });
+      if (k === "measureText") return (/** @type {string} */ s) => ({ width: String(s).length * (em ? em * Number(/(\d+)px/.exec(font)?.[1]) : 8) }); // em: glyphs that grow with the font
       if (k === "createLinearGradient" || k === "createRadialGradient") return () => ({ addColorStop() {} });
       return (/** @type {any[]} */ ...a) => {
         log.push(`${String(k)}(${a.join(",")})`);
@@ -94,7 +95,7 @@ test("clock text, and player names drawn on the canvas are escaped and length-ca
 test("HUD text height >= 4 % of 1080: every callout is drawn at least that tall", () => {
   assert.ok(CALLOUT_H.small >= 0.04 && CALLOUT_H.mid >= 0.04 && CALLOUT_H.big >= 0.04);
   for (const e of [{ t: "round", round: 1 }, { t: "fight" }, { t: "ko", on: "p2" }, { t: "timeup" }, { t: "perfect" }, { t: "lastStand", id: "p1", on: true }, { t: "combo", on: "p2", n: 4 }, { t: "tech", on: "p2", x: 0, y: 1 }, { t: "counter", on: "p2", x: 0, y: 1 }, { t: "guardCrush", on: "p2" }, { t: "wall", on: "p2" }]) {
-    const c = callout(e), g = draw(fightState(), { popups: [{ ...c, age: 0.3, rise: 0 }], reduced: true });
+    const c = callout(e), g = draw(fightState(), { popups: [{ ...c, age: 0.3 }], reduced: true });
     const hit = g.sized.filter((s) => s.t === c.text);
     // ROUND n is also the clock box's small label: the callout is the draw that is not that label
     const big = hit.filter((s) => s.px >= 0.04 * 1080);
@@ -139,6 +140,13 @@ test("the pick screen shows the animals, each pick with READY, and the mode the 
   assert.notEqual(duel.log.join(), tag.log.join(), "the chosen mode is lit");
 });
 
+test("a moved picker's card says TAKEN; a ready one does not", () => {
+  const card = (k) => draw(fightState({}, {}, { phase: "pick", fighters: [], match: null, pick: { mode: "duel", chooser: "p1", warm: 9, picks: [{ id: "p1", char: "dart", ...k }] } })).texts;
+  assert.ok(card({ ready: false, taken: true }).includes("TAKEN"));
+  assert.ok(!card({ ready: false, taken: false }).includes("TAKEN"));
+  assert.ok(!card({ ready: true, taken: true }).includes("TAKEN"));
+});
+
 test("the bracket card between matches (with how it ended), and the champion with awards", () => {
   const bracket = { size: 4, rounds: [[{ a: "p1", b: "p2", winner: "p1", bots: 0 }, { a: "bot1", b: "bot2", winner: "bot1", bots: 2 }], [{ a: "p1", b: "bot1", winner: null, bots: 1 }]], cur: { r: 1, m: 0 }, champion: null, chars: { p1: "snaps", p2: "dart", bot1: "riot", bot2: "silk" } };
   const over = draw(fightState({}, {}, { phase: "over", bracket, match: { round: 2, clock: 0, wins: { a: 2, b: 0 }, toWin: 2, phase: "done", sudden: false, result: { winner: "p1", by: "ko" } } }));
@@ -168,21 +176,193 @@ test("the HUD does not throw on Bonk Brawl's states (match, over, pick, champion
     fightState({}, {}, { phase: "pick", pick: { mode: "duel", chooser: "p1", warm: null, picks: [] } }), fightState({}, {}, { phase: "champion" }), fightState({}, {}, { match: null, fighters: [] }), null];
   for (const s of states) {
     assert.doesNotThrow(() => draw(s));
-    assert.doesNotThrow(() => draw(s, { replay: { stage: "replay", angle: 1 }, project: () => null, flash: { at: null, a: 0.5 }, bursts: [{ word: "POW", scale: 2, at: { x: 0, y: 1 }, age: 0.1, tilt: 0, life: 0.5 }] }));
+    assert.doesNotThrow(() => draw(s, { replay: { stage: "replay", angle: 1 }, project: () => null, flash: { at: null, a: 0.5 }, bursts: [{ word: "POW", scale: 0.5, at: { x: 0, y: 1 }, victim: { x: 0, y: 0 }, age: 0.1, tilt: 0, life: 0.3 }] }));
   }
 });
 
 // ---- fx ----
-test("POW scale 0.5 / 1 / 2 for light / heavy / ult; the ult's comes with its shot", () => {
-  assert.deepEqual([POW_SCALE.light, POW_SCALE.heavy, POW_SCALE.special >= 1 && POW_SCALE.ult], [0.5, 1, 2]);
-  const b = (move) => burstFor({ t: "hit", by: "p1", on: "p2", move, x: 0, y: 1 });
-  assert.equal(b("L1").scale, 0.5); assert.equal(b("H").scale, 1); assert.equal(b("L1").word, "BAM"); assert.equal(b("H").word, "POW");
-  assert.equal(b("ULT"), null, "no burst on the ult's hit event: hud.js draws it at the impact");
-  assert.equal(burstFor({ t: "block", move: "H" }), null); assert.equal(burstFor(null), null);
-  assert.equal(burstFor({ t: "counter", move: "SIG_COUNTER", x: 1, y: 1 }).scale, 1);
+test("the finisher's POW in Tag: the one hit is out at once (not active), and it shows over him, not over the partner who was out before", () => {
+  const st = fightState({ state: "ult", x: 0 }, { state: "ko", active: false, x: 1.1 }, { freeze: { n: 9, of: 75, kind: "cine", on: "p2" } }); st.fighters.splice(1, 0, { ...st.fighters[1], id: "p0", x: -3 });
+  const at = []; const d = draw(st, { cine: { t: 2.2 }, project: (p) => { at.push(p.x); return { x: 0.5, y: 0.5 }; } }); assert.ok(d.texts.includes("POW")); assert.ok(at.includes(1.1) && !at.includes(-3));
 });
 
-test("screen shake only on heavy and above, 2 to 6 px; a heavy flashes white for 1 tick; reduced motion turns it all off", () => {
+test("bursts: a light is a small star with no word, heavy / special / grab a half-size POW for 0.3 s, beside the head of the one hit; the ult's comes with its shot", () => {
+  assert.deepEqual(POW_SCALE, { light: 0.25, heavy: 0.5, special: 0.5, grab: 0.5 });
+  const b = (move, o = {}) => burstFor({ t: "hit", by: "p1", on: "p2", move, x: 1.5, y: 0.9, ...o });
+  assert.deepEqual([b("L1").word, b("L1").scale], ["", 0.25]);
+  for (const m of ["H", "S_OWN", "GRAB"]) assert.deepEqual([b(m).word, b(m).scale], ["POW", 0.5], m);
+  assert.equal(b("ULT"), null, "no burst on the ult's hit event: hud.js draws it at the impact");
+  assert.equal(burstFor({ t: "block", move: "H" }), null); assert.equal(burstFor(null), null);
+  assert.deepEqual(b("H").victim, { x: 1.5, y: 0 });
+  assert.ok(Math.abs(b("H", { y: 1.9 }).victim.y - 1) < 1e-9, "a body in the air");
+  assert.deepEqual(b("H", { x: 0.4, y: 1.3, vx: 1.5, vy: 0.9, wood: true }).victim, { x: 1.5, y: 0 }, "a cane hit: still the victim, not the cane's end");
+  const fx = createFx(); fx.onEvent({ t: "hit", move: "H", x: 0, y: 0.9 }); fx.step(0.29); assert.equal(fx.bursts.length, 1); fx.step(0.02); assert.equal(fx.bursts.length, 0);
+  assert.ok(!draw(fightState(), { bursts: [{ ...b("L1"), age: 0.1, tilt: 0, life: 0.3 }] }).texts.some((t) => t === "" || t === "BAM"));
+});
+
+// ---- where the star goes, through the real side camera ----
+const camera = (a, b, W, H) => { const aspect = W / H, shot = sideCam(a, b, { aspect }); return (p) => { const v = ndc(shot, aspect, p); return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 }; }; };
+/** the share of a standing body's screen box (0.9 m by 2 m, lifted by its jump) that the disc covers */
+const covered = (project, body, W, H, x, y, r) => {
+  const lo = project({ x: body.x - 0.45, y: body.y, z: 0 }), hi = project({ x: body.x + 0.45, y: body.y + 2, z: 0 });
+  let n = 0; for (let i = 0; i < 40; i++) for (let j = 0; j < 80; j++) if (Math.hypot((lo.x + (hi.x - lo.x) * (i + 0.5) / 40) * W - x, (lo.y + (hi.y - lo.y) * (j + 0.5) / 80) * H - y) < r) n++;
+  return n / 3200;
+};
+test("the star sits beside the victim's head, away from the attacker: below the name row, on screen, off both bodies, on the ground or in the air", () => {
+  let cases = 0;
+  for (const [W, H] of [[1920, 1080], [1440, 1080]]) for (const vx of [-4.5, -2, -0.5, 0.5, 2, 4.5]) for (const side of [-1, 1]) for (const up of [0, 0.3, 0.5, 0.8, 2.2]) for (const [scale, gap] of [[0.25, 0.9], [0.5, 1.3], [0.5, 4]]) {
+    const victim = { x: vx, y: up }, att = { x: vx + side * gap, y: 0 };
+    if (Math.abs(att.x) > 4.5) continue;
+    const project = camera(att, victim, W, H), r = 110 * scale, p = burstSpot(project, victim, Math.sign(victim.x - att.x), r, W, H, []), tag = `${W} victim ${vx},${up} att ${att.x} r ${r}: ${Math.round(p.x)},${Math.round(p.y)}`, reach = 1.1 * r;
+    cases++;
+    assert.ok(p.y - reach >= 190, `over the names: ${tag}`);
+    assert.ok(p.x - reach >= 0 && p.x + reach <= W && p.y + reach <= H, `off screen: ${tag}`);
+    for (const body of [victim, att]) assert.ok(covered(project, body, W, H, p.x, p.y, reach) <= 0.1, `covers ${covered(project, body, W, H, p.x, p.y, reach)} ${tag}`);
+    if (!up) assert.equal(Math.sign(p.x - project({ ...victim, z: 0 }).x * W), Math.sign(victim.x - att.x), `on the far side: ${tag}`);
+  }
+  assert.ok(cases > 200);
+});
+
+test("the burst follows the drawn body: side by the attacker's position, or behind the victim's back", () => {
+  const spikes = (st, o = {}) => { const g = draw(st, { project: (p) => ({ x: 0.5 + p.x / 10, y: 0.6 - p.y / 10 }), bursts: [{ word: "POW", scale: 0.5, by: "p1", on: "p2", victim: { x: 0, y: 0 }, age: 0.1, tilt: 0, life: 0.3 }], ...o });
+    const xs = g.log.filter((l) => l.startsWith("lineTo(")).slice(-23).map((l) => Number(l.slice(7).split(",")[0])); return (Math.min(...xs) + Math.max(...xs)) / 2; };
+  const at = (a, b, f) => fightState({ x: a }, { x: b, ...f });
+  assert.ok(spikes(at(-1, 1)) > 960 + 192, "right of a victim whose attacker is on the left");
+  assert.ok(spikes(at(1, -1)) < 960 - 192, "left of him when the attacker is on the right");
+  assert.ok(spikes(at(0, 0, { facing: -1 })) > 960 && spikes(at(0, 0, { facing: 1 })) < 960, "on top of each other: behind the victim");
+  assert.ok(spikes(at(-1, 1), { bodies: at(1, -1).fighters }) < 960, "the replay's bodies, when it is on");
+});
+
+test("small call-outs hang in the player's own corner, under the name (in Tag above the ult meter), never on each other; a star under them drops below", () => {
+  const pop = (t, o) => ({ ...callout({ t, ...o }), age: 0.3 }), popups = [pop("combo", { on: "p1", n: 4 }), pop("lastStand", { id: "p1", on: true }), pop("counter", { on: "p2" })];
+  for (const [w, reduced] of [[1920, false], [1440, true]]) {
+    const g = rec(), st = fightState();
+    drawHud(g, w, 1080, st, { clock: 1, names: names(st), project: () => null, popups, bursts: [], reduced });
+    const [c, l, k] = ["COMBO ×4", "LAST STAND!", "COUNTER!"].map((t) => at(g, t)[0]);
+    assert.deepEqual([c[0], l[0], k[0]], [48, 48, w - 48]);
+    assert.ok(c[1] - 36 >= 162 && l[1] - c[1] >= 63 && k[1] === c[1], `${c[1]} ${l[1]} ${k[1]}`);
+  }
+  const tag = fightState({}, {}, { mode: "tag", fighters: [fighter("p1", "a"), fighter("a2", "a", { active: false }), fighter("p2", "b"), fighter("b2", "b", { active: false })] });
+  for (const [, y] of ["COMBO ×4", "LAST STAND!"].map((t) => at(draw(tag, { popups: popups.map((p) => ({ ...p, lane: undefined })) }), t)[0])) assert.ok(y - 36 >= 830 && y + 36 <= 1009, `above the ult meter, under the heads: ${y}`);
+  assert.ok(at(draw(fightState(), { popups, replay: { stage: "replay", angle: 0 } }), "COUNTER!")[0][1] - 36 >= 238, "under the REPLAY badge");
+  const flat = () => ({ x: 0.05, y: 0.1 });
+  const p = burstSpot(flat, { x: 0, y: 0 }, -1, 55, 1920, 1080, [{ x0: 48, x1: 400, y1: 320 }]);
+  assert.ok(p.y - 1.1 * 55 >= 320, `${p.y}`);
+});
+
+test("a newer COMBO takes the older one's row; a call-out keeps its row until it ends", () => {
+  const fx = createFx(), y = (g, t) => at(g, t)[0]?.[1], paint = () => draw(fightState(), { popups: fx.popups, project: () => null });
+  fx.onEvent({ t: "counter", on: "p1" }); fx.onEvent({ t: "combo", on: "p1", n: 3 }); const g = paint(), low = y(g, "COMBO ×3");
+  assert.ok(low - y(g, "COUNTER!") >= 63);
+  fx.step(0.5); fx.onEvent({ t: "combo", on: "p1", n: 4 }); const h = paint();
+  assert.deepEqual([y(h, "COMBO ×3"), y(h, "COMBO ×4")], [undefined, low]);
+  fx.step(0.5); assert.equal(y(paint(), "COMBO ×4"), low, "COUNTER! is gone, the row under it stays where it was");
+  fx.onEvent({ t: "tech", on: "p1" }); assert.equal(y(paint(), "TECH!"), y(g, "COUNTER!"), "a new one takes the free row");
+});
+
+test("Tag: a hit star and the finisher's star keep off the BENCH block; the finisher's keeps off the call-outs, still with reduced motion", () => {
+  const tag = fightState({}, {}, { mode: "tag", fighters: [fighter("p1", "a", { state: "ult" }), fighter("a2", "a", { active: false }), fighter("p2", "b", { state: "hitstun" }), fighter("b2", "b", { active: false })] });
+  const top = () => ({ x: 0.1, y: 0.2 }), ys = (g, n) => g.log.filter((l) => l.startsWith("lineTo(")).slice(-n).map((l) => parseFloat(l.slice(7).split(",")[1]));
+  const hit = draw(tag, { project: top, bursts: [{ word: "POW", scale: 0.5, by: "p1", on: "p2", victim: { x: 0, y: 0 }, age: 0.1, tilt: 0, life: 0.3 }] });
+  assert.ok(Math.min(...ys(hit, 23)) >= 239, `${Math.min(...ys(hit, 23))}`);
+  const [, fy] = at(draw(tag, { project: top, cine: { t: 2.2 } }), "POW")[0];
+  assert.ok(fy - 140 >= 239, `${fy}`);
+  const duel = fightState({ state: "ult", x: -1 }, { state: "hitstun", x: 1 }), popups = [{ ...callout({ t: "lastStand", id: "p2", on: true }), age: 0.3 }];
+  const [, under] = at(draw(duel, { popups, project: () => ({ x: 0.85, y: 0.3 }), cine: { t: 2.2 } }), "POW")[0];
+  assert.ok(under - 140 >= 244, `${under}`);
+  const still = (reduced) => draw(duel, { cine: { t: 2.51 - 0.5 }, reduced }).log.filter((l) => l.startsWith("lineTo("));
+  assert.deepEqual(still(true), draw(duel, { cine: { t: 2.3 }, reduced: true }).log.filter((l) => l.startsWith("lineTo(")), "no pop: the same star at any time");
+});
+
+test("the corner colours are the arena's", async () => {
+  const arena = (await import("../screen/arena3d.js")).CORNER, hex = (n) => `#${n.toString(16).padStart(6, "0")}`;
+  assert.deepEqual(CORNER, { a: hex(arena.red), b: hex(arena.blue) });
+});
+
+// ---- names (docs/42 §7) ----
+const special = { t: "special", by: "p1", move: "S_FWD" };
+test("a special's name is called for 0.9 s, also with reduced motion; a move without a name is not", () => {
+  assert.deepEqual(callName(special, { p1: "snaps" }), { id: "p1", text: "DEATH ROLL" });
+  assert.equal(callName({ t: "special", by: "p1", move: "RUSH" }, { p1: "snaps" }), null);
+  assert.equal(callName({ t: "hit", by: "p1", move: "S_FWD" }, { p1: "snaps" }), null); assert.equal(callName(special, {}), null); assert.equal(callName(null, {}), null);
+  for (const reduced of [false, true]) {
+    const fx = createFx({ reduced: () => reduced });
+    fx.onEvent(special, { p1: "snaps" }); fx.onEvent({ t: "special", by: "p1", move: "RUSH" }, { p1: "snaps" });
+    assert.deepEqual(fx.names.map((n) => n.text), ["DEATH ROLL"]);
+    fx.step(0.89); assert.equal(fx.names.length, 1); fx.step(0.02); assert.equal(fx.names.length, 0);
+  }
+  const fx = createFx(); fx.onEvent(special, { p1: "snaps" }); fx.onEvent({ ...special, move: "S_UP" }, { p1: "snaps" });
+  assert.deepEqual(fx.names.map((n) => n.text), ["GATOR CHOMP"], "one a fighter");
+  fx.clear(); assert.equal(fx.names.length, 0);
+});
+
+const at = (g, text) => g.log.filter((l) => l.startsWith(`fillText(${text},`)).map((l) => l.slice(0, -1).split(",").slice(1).map(Number));
+const colorOf = (g, text) => { const i = g.log.findIndex((l) => l.startsWith(`fillText(${text},`)); return g.log.slice(0, i).findLast((l) => l.startsWith("fillStyle=")).slice(10); };
+test("the called name is drawn once on its side, under the bar between the pips and the clock box, in the corner's colour", () => {
+  for (const [w, id, red] of [[1920, "p1", true], [1920, "p2", false], [1440, "p1", true], [1440, "p2", false]]) {
+    const g = rec(), st = fightState();
+    drawHud(g, w, 1080, st, { clock: 1, names: names(st), project: () => null, popups: [], bursts: [], calls: [{ id, text: "DEATH ROLL", age: 0.1 }] });
+    const hits = at(g, "DEATH ROLL"); assert.equal(hits.length, 1);
+    const [[x, y]] = hits, cx = w / 2, off = red ? cx - x : x - cx;
+    assert.ok(off > 125 && off < 184, `its inner end between the clock box (125) and the innermost pip (184): ${off}`);
+    assert.ok(g.log.includes(`textAlign=${red ? "right" : "left"}`));
+    assert.ok(y > 127 && y < 185, `under the pips, over the Tag partner's bar: ${y}`);
+    assert.equal(colorOf(g, "DEATH ROLL"), red ? "#e5512f" : "#5a78ee");
+  }
+});
+
+test("the move card: all four names per side in round 1's intro, none in round 2 or in the fight", () => {
+  const m = (o) => fightState({}, {}, { match: { ...fightState().match, ...o } }), all = [...Object.values(NAMES.snaps), ...Object.values(NAMES.dart)];
+  const one = draw(m({ phase: "intro" }));
+  for (const n of new Set(all)) assert.equal(at(one, n).length, all.filter((x) => x === n).length, n);
+  for (const n of Object.values(NAMES.snaps)) assert.ok(at(one, n)[0][0] < 960, "Snaps on the left");
+  assert.ok(at(one, "ACORN THROW")[0][0] > 960);
+  for (const n of all) for (const [, y] of at(one, n)) assert.ok(y - 15 > 848 && y + 15 < 1080 - 64, `on the floor, under the feet and over the ult meter: ${n} at ${y}`);
+  for (const s of [m({ phase: "intro", round: 2 }), m({ phase: "fight" })]) assert.ok(!draw(s).texts.some((t) => all.includes(t)));
+});
+
+/** the rounded boxes of the pick cards, from the path calls: moveTo(x + r, y) then arcTo(x + w, y, x + w, y + h, r) */
+const boxes = (g, w) => g.log.flatMap((l, i) => {
+  if (!l.startsWith("arcTo(") || !g.log[i - 1].startsWith("moveTo(")) return [];
+  const [x1, y, , y1, r] = l.slice(6, -1).split(",").map(Number), x = Number(g.log[i - 1].slice(7).split(",")[0]) - r;
+  return Math.abs(x1 - x - w) < 0.01 ? [{ x, y, w, h: y1 - y }] : [];
+});
+test("one pick card for 1-8 phones, the four names at 22 units; rows do not overlap; the countdown sits by the mode pills", () => {
+  const pick = (n, W = 1920) => { const g = rec(), st = fightState({}, {}, { phase: "pick", fighters: [], match: null, pick: { mode: "duel", chooser: "p1", warm: 12.2, picks: Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, char: "snaps", ready: false })) } });
+    drawHud(g, W, 1080, st, { clock: 1, names: names(st), project: () => null, popups: [], bursts: [] }); return g; };
+  for (const n of [1, 4, 5, 8]) {
+    const g = pick(n, 1440), px = 22;
+    for (const t of Object.values(NAMES.snaps)) assert.ok(g.sized.filter((s) => s.t === t).every((s) => s.px === px), `${n}: ${t}`);
+    assert.equal(at(g, "DEATH ROLL").length, n);
+    const cards = boxes(g, 330); assert.equal(cards.length, n);
+    for (const a of cards) assert.ok(a.x >= 0 && a.x + a.w <= 1440 && a.y + a.h <= 1080);
+    for (const a of cards) for (const b of cards) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${n}: cards overlap`);
+    for (const [x, y] of at(g, "DEATH ROLL")) assert.ok(cards.some((c) => x > c.x && x < c.x + c.w && y > c.y && y < c.y + c.h - px / 2), "the names are inside their card");
+    for (const a of cards) assert.equal(a.h, 226);
+    if (n > 4) assert.deepEqual([cards[0].y, cards[4].y], [500, 740]);
+    const [[cx, cy]] = at(g, "13"); assert.ok(cy === 190 && cx > 720 + 214 && cx < 1440, `countdown ${cx},${cy}`);
+  }
+});
+
+test("finisher: its name large and low for the first 1.1 s; the POW star is 140 units, 220 from the one hit on the side away from the attacker and 160 above", () => {
+  const st = fightState({ state: "ult", x: -1 }, { state: "hitstun", x: 1 });
+  for (const reduced of [false, true]) {
+    const g = draw(st, { cine: { t: 0 }, reduced });
+    assert.equal(at(g, "SWAMP SPIN").length, 1);
+    assert.ok(Math.abs(at(g, "SWAMP SPIN")[0][1] - 0.86 * 1080) < 0.01 && at(g, "SWAMP SPIN")[0][0] === 960);
+    assert.equal(g.sized.find((s) => s.t === "SWAMP SPIN").px, Math.round(0.09 * 1080));
+    assert.equal(at(draw(st, { cine: { t: 1.09 }, reduced }), "SWAMP SPIN").length, 1);
+    assert.equal(at(draw(st, { cine: { t: 1.11 }, reduced }), "SWAMP SPIN").length, 0);
+  }
+  const g = draw(st, { cine: { t: 2.2 } });
+  assert.deepEqual(at(g, "POW")[0], [960 + 220, 540 - 160], "the attacker on the left (or on him): to the right");
+  assert.deepEqual(at(draw(fightState({ state: "ult", x: 1 }, { state: "hitstun", x: -1 }), { cine: { t: 2.2 } }), "POW")[0], [960 - 220, 540 - 160], "the attacker on the right: to the left");
+  const pts = g.log.filter((l) => l.startsWith("lineTo(")).map((l) => l.slice(7, -1).split(",").map(Number)).filter(([x, y]) => Math.hypot(x - 1180, y - 380) < 200);
+  const far = Math.max(...pts.map(([x, y]) => Math.hypot(x - 1180, y - 380)));
+  assert.ok(far >= 139 && far <= 140 * 1.11, `star radius ${far}`);
+});
+
+test("screen shake only on heavy and above, 2 to 6 px; a heavy flashes white for 1 tick; reduced motion stops the motion", () => {
   assert.equal(shakePx("light"), 0); assert.equal(shakePx("grab"), 0);
   assert.ok(shakePx("heavy") >= SHAKE.min && shakePx("ult") <= SHAKE.max && shakePx("heavy") < shakePx("special") && shakePx("special") < shakePx("ult"));
   const fx = createFx({ reduced: () => false });
@@ -200,9 +380,9 @@ test("screen shake only on heavy and above, 2 to 6 px; a heavy flashes white for
   for (let c = 0; c < 4; c += 0.037) { const s = shakeOffset(6, c, false); assert.ok(Math.abs(s.x) <= 6 && Math.abs(s.y) <= 6); }
   const quiet = createFx({ reduced: () => true });
   quiet.onEvent({ t: "hit", by: "p1", on: "p2", move: "H", x: 0, y: 1 }); quiet.onEvent({ t: "combo", on: "p2", n: 4 });
-  assert.deepEqual(quiet.shake(), { x: 0, y: 0 }); assert.equal(quiet.bursts.length, 0); assert.equal(quiet.flash(), null);
+  assert.deepEqual(quiet.shake(), { x: 0, y: 0 }); assert.equal(quiet.flash(), null);
+  assert.deepEqual(quiet.bursts.map((b) => [b.word, b.tilt]), [["POW", 0]], "the POW is information: it shows, unmoving");
   assert.equal(quiet.popups.length, 1, "the words stay (information), still");
-  const y0 = quiet.popups[0].rise; quiet.step(0.3); assert.equal(quiet.popups[0].rise, y0, "popups do not rise");
 });
 
 test("callouts: the big ones replace each other per row, expire, and are capped", () => {
@@ -258,6 +438,15 @@ test("the hold queue: an ult KO at full HP plays KO! then PERFECT only after the
   const h4 = createHold(); h4.event({ t: "ultHit" }, 1); h4.event({ t: "ko" }, 1); assert.deepEqual(h4.frame(false, 1.016), []); assert.deepEqual(h4.frame(false, 1.7).map((e) => e.t), ["ko"]);
 });
 
+test("the hold queue: what came while the tab was hidden is dropped, what waits for a running finisher is not", () => {
+  const h = createHold(); h.event({ t: "ko", on: "b" }, 5, 100); h.event({ t: "perfect", id: "a" }, 5, 107.5);
+  assert.deepEqual(h.frame(false, 5.1, 108).map((e) => e.t), ["perfect"], "the screen's clock stood still; the wall's did not");
+  const c = createHold(); c.event({ t: "ultHit" }, 1, 50); c.event({ t: "ko" }, 1, 50); c.frame(true, 1.01, 50.01);
+  assert.deepEqual(c.frame(true, 1.1, 52), [], "back while the shot still runs"); assert.deepEqual(c.frame(false, 1.6, 52.5).map((e) => e.t), ["ko"], "it waited for the shot, not for the tab");
+  const g = createHold(); g.event({ t: "ultHit" }, 1, 50); g.event({ t: "ko" }, 1, 50); g.frame(true, 1.01, 50.01);
+  assert.deepEqual(g.frame(false, 1.1, 60), [], "the shot ended while the tab was hidden"); assert.equal(g.size, 0);
+});
+
 test("one shared impact constant: the finisher's impact frame, the POW and the shake all use cam3d's ULT_IMPACT_S", () => {
   assert.equal(ULT_IMPACT_S, 1.95);
   for (const f of ["screen/hud.js", "screen/anim3d.js", "screen/index.js"]) {
@@ -265,4 +454,17 @@ test("one shared impact constant: the finisher's impact frame, the POW and the s
     assert.ok(/ULT_IMPACT_S/.test(src) && !/CINE_IMPACT_S|ULT_IMPACT_S = 1/.test(src), f);
   }
   assert.ok(!/ULT_IMPACT_S = 1\.95/.test(readFileSync(new URL("../screen/hud.js", import.meta.url), "utf8")));
+});
+
+test("a long name is fitted to its pick card: shrunk, then cut with an ellipsis; a short one keeps its size", () => {
+  const name = (n) => {
+    const g = rec(0.95), st = fightState({}, {}, { phase: "pick", fighters: [], match: null, pick: { mode: "duel", chooser: null, warm: 9, picks: [{ id: "p1", char: "dart", ready: false }] } });
+    drawHud(g, 1920, 1080, st, { clock: 1, names: { p1: n }, project: () => null, popups: [], bursts: [] });
+    return g.sized.filter((t) => t.t.startsWith(n[0]) && t.t !== "Dart" && !Object.values(NAMES.dart).includes(t.t)).at(-1);
+  };
+  assert.deepEqual(name("Ben"), { t: "Ben", px: 28 });
+  const mid = name("Maximilian"); assert.equal(mid.t, "Maximilian"); assert.ok(mid.px < 28 && mid.px >= 20);
+  const wide = name("WWWWWWWWWWWW");
+  assert.ok(wide.t.endsWith("…") && wide.px === 20, `${wide.t} ${wide.px}`);
+  assert.ok(wide.t.length * 0.95 * wide.px <= 218, "inside the card");
 });

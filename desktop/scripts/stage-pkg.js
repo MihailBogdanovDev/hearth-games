@@ -6,10 +6,10 @@
 export function appPackageJson(rootPkg, desktopPkg) {
   return {
     name: rootPkg.name, // the lock's root entry is keyed on this; `productName` carries the display name
-    productName: "Hearth",
+    productName: "Back Alley Arcade",
     version: rootPkg.version,
     description: desktopPkg.description,
-    author: "Hearth",
+    author: "Back Alley Arcade",
     type: "module",
     main: "main.js",
     workspaces: rootPkg.workspaces, // games/* are workspaces in the lock; they are staged beside it

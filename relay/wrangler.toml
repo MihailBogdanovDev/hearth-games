@@ -1,10 +1,14 @@
 # Hearth room registry + signalling + relay fallback (docs/28 §Room registry).
-# Deploy target is hearth-relay.<account>.workers.dev until the owner buys a domain (TBD); add a custom
-# domain / route here then. Live at https://hearth-relay.hearth-couch.workers.dev; CI deploys on main (.github/workflows/relay-deploy.yml, ticket R11).
+# Live at https://backalleyarcade.com; CI deploys on main (.github/workflows/relay-deploy.yml, ticket R11). The domain is
+# attached in the dashboard (Workers & Pages > hearth-relay > Settings > Domains & Routes), not here: the deploy token has
+# no rights on the zone, and a `routes` entry would make every deploy fail.
 name = "hearth-relay"
-account_id = "4bda1edb7a6beb4a858f3a40e06a0d36" # not a secret
+# account_id = "<your Cloudflare account id>"
 main = "src/worker.js"
 compatibility_date = "2026-07-01"
+# The workers.dev addresses stay off: they would go around the rate limit on the domain, and use up the same free day.
+workers_dev = false
+preview_urls = false
 
 [[durable_objects.bindings]]
 name = "ROOMS"
@@ -19,9 +23,30 @@ class_name = "GuardDO"
 tag = "v1"
 new_sqlite_classes = ["RoomDO", "GuardDO"]
 
-# Static controller (R5 fills relay/public/ with a copy step). Only the API and sockets hit the Worker first.
+# The website (scripts/build-public.js fills relay/public/). The API, the sockets and "/" (big screen or join page,
+# by device) hit the Worker first.
 [assets]
 directory = "./public"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/ws/*"]
+run_worker_first = ["/", "/api/*", "/ws/*"]
+
+# The preview copy, hearth-preview, with its own rooms: a manual run of relay-deploy on a branch other than main
+# (docs/38 §7). Environments do not inherit Durable Object bindings or migrations, so they are repeated.
+[env.preview]
+name = "hearth-preview"
+routes = [] # inherited otherwise: a preview deploy must never take over a custom domain added above
+workers_dev = false # true only while somebody tries a change out, then false again (it shares the free day with the live site)
+preview_urls = false
+
+[[env.preview.durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[env.preview.durable_objects.bindings]]
+name = "GUARD"
+class_name = "GuardDO"
+
+[[env.preview.migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO", "GuardDO"]

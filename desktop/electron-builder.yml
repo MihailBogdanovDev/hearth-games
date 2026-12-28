@@ -2,7 +2,7 @@
 # Real distribution needs an Apple Developer ID + notarization, and a Windows code-signing cert: issue #41.
 # appId is a placeholder: the real domain/product name is still TBD.
 appId: party.hearth.app
-productName: Hearth
+productName: Back Alley Arcade
 directories:
   app: app          # the staged copy made by scripts/stage.js (main.js + platform/ shared/ games/ + prod node_modules)
   output: dist
@@ -20,6 +20,6 @@ nsis:
   oneClick: false
   perMachine: false        # per-user install: no admin prompt
   allowToChangeInstallationDirectory: true
-  artifactName: "Hearth-Setup-${version}.${ext}"   # no spaces: friendlier in URLs and shells
+  artifactName: "Back-Alley-Arcade-Setup-${version}.${ext}"   # no spaces: friendlier in URLs and shells
   createDesktopShortcut: true
   createStartMenuShortcut: true

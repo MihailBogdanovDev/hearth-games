@@ -8,10 +8,11 @@
 // Tag (2v2, tag.js, docs/34 §5.5): `seats` stays the two ACTIVE fighters (so the sim is the duel sim); `all` holds every fighter, the bench
 // ones parked off stage. A bench phone taps any button to TAG IN; the meter is per team (a side).
 
-import { TICK, MOVES, BUFFER_TICKS } from "./moves.js";
+import { TICK, movesOf, BUFFER_TICKS, dirOf } from "./moves.js";
+import { moveName } from "./names.js";
 import { CAST, CHARS } from "./cast.js";
-import { createFighter, actionable, press, setBlock, stick, startMove, stepFighter, STAGE_HALF, MAX_GAP } from "./fighter.js";
-import { resolve, regenGuard } from "./hit.js";
+import { createFighter, actionable, press, setBlock, stick, startMove, stepFighter, startPush, glide, part, BLOCK_CURVE, STAGE_HALF, MAX_GAP } from "./fighter.js";
+import { resolve, wallBounces, regenGuard } from "./hit.js";
 import { spawn, stepProjectiles } from "./projectile.js";
 import { createMeter, onEvent as meterEvent, canUlt, spendUlt, checkLastStand, canShove, spendShove, SHOVE_DIST, METER_MAX, LAST_STAND_PCT } from "./meter.js";
 import { createMatch, stepMatch, INTRO_TICKS, KO_TICKS, BETWEEN_TICKS } from "./round.js";
@@ -31,8 +32,12 @@ export const TAG_ROUND_LEN = 99;           // R43: 60 -> 99 s (two fighters a si
 export const ULT_START_FREEZE = 4;         // the TV flash
 export const ULT_FREEZE = 75;              // 2.5 s cinematic
 export const LINGER_TICKS = 150;           // 5 s after the match
+/** The phone line: the grab hint for a round's first 3 s, then the two special lines take turns every 3 s. */
+const TIP_GRAB_TICKS = 90, TIP_SWAP_TICKS = 90;
 export const WARM_TICKS = 600;             // 20 s pick warm-up, from the first READY
 export const CHAMP_TICKS = 300;            // 10 s champion screen
+export const TAKEN_TICKS = 45;             // 1.5 s: the pick card says TAKEN after a move
+export const MOVED_GRACE_TICKS = 15;       // 0.5 s after a move: a READY was meant for the old character, so it is ignored
 /** quickSim's cap in ticks (R44): the longest match a first-to-`toWin` can be (2 toWin - 1 rounds) plus two draw rounds, each round a full
  * clock + intro / KO / between + 20 s of hit-stop, cinematics and sudden death; still undecided there -> rng. Duel toWin 2: 10950 (6.1 min), 3: 15330; Tag (99 s): 19050 / 26670.
  * @param {number} toWin @param {number} roundLen seconds */
@@ -42,7 +47,6 @@ export const HAPTIC = Object.freeze({
   ultHit: [80, 40, 80, 40, 160], ko: [200, 80, 200, 80, 200], ultReady: [20, 30, 20], won: [20, 30, 20, 30, 60],
 });
 const BUTTONS = new Set(["punch", "heavy", "special", "ult"]);
-const SPECIAL_MOVES = new Set(["RUSH", "RISING", "SIG_PROJ", "SIG_SPIN", "SIG_COUNTER", "SIG_CMDGRAB"]);
 
 /** @typedef {{ side: "a"|"b", id: string, pid: string|null, human: boolean, f: Fighter, input: { dx: number, dy: number },
  *   brain: import('./ai.js').Bot | null, ultWas: boolean, projSeq: number, ultAt: number, lagq: any[] }} Seat */
@@ -113,18 +117,17 @@ function build(ctx, headless) {
   /** @type {Record<string, import('./meter.js').Meter>} */ let meters = { a: createMeter(), b: createMeter() };
   /** @type {{ winner: "a" | "b", kind: string } | null} */ let outcome = null;
   let tick = 0, acc = 0, freeze = 0, linger = 0, now = 0;
-  /** the current freeze's length and kind (the screen's hit-stop / flash / ult cinematic, `getState().freeze`) @type {{ of: number, kind: "hit" | "flash" | "cine" }} */ let freezeInfo = { of: 0, kind: "hit" };
+  /** the current freeze's length and kind (the screen's hit-stop / flash / ult cinematic, `getState().freeze`); `on` the one a finisher hit @type {{ of: number, kind: "hit" | "flash" | "cine", on?: string }} */ let freezeInfo = { of: 0, kind: "hit" };
   /** this tick was a frozen one (so `freeze.n` 0 is still reported on the last frozen tick: the screen's cinematic ends when the next state, the first live one, has none) */ let froze = false;
   /** the bots' level this match: Normal in the bracket, Hard in the final @type {import('./ai.js').LevelName} */ let botLevel = "normal";
   /** the round being fought: who first dropped to <= 25 % HP (balance stats; "tie" = both on one tick) @type {"a"|"b"|"tie"|null} */ let lowFirst = null;
-  /** what this tick's events asked for: hit-stop, the ult cinematic, the side of a clean hit @type {{ hs: number, cine: boolean, clean: "a"|"b"|null, trade: boolean, flash: boolean }} */
-  let cur = { hs: 0, cine: false, clean: null, trade: false, flash: false };
+  /** what this tick's events asked for: hit-stop, the ult cinematic, the side of a clean hit @type {{ hs: number, cine: boolean, clean: "a"|"b"|null, trade: boolean, flash: boolean, on: string }} */
+  let cur = { hs: 0, cine: false, on: "", clean: null, trade: false, flash: false };
   /** The night: pick -> fight (bracket matches) -> champion. null = nobody here.
-   * @type {{ stage: "pick" | "fight" | "champion", picks: Map<string, { ci: number, ready: boolean, dir: number, vdir: number, at: number }>, mode: "duel" | "tag", warm: number, bracket: import('./bracket.js').Bracket | null,
+   * @type {{ stage: "pick" | "fight" | "champion", picks: Map<string, { ci: number, ready: boolean, dir: number, vdir: number, at: number, takenUntil: number }>, mode: "duel" | "tag", warm: number, bracket: import('./bracket.js').Bracket | null,
    *   ents: Map<string, { id: string, char: string }>, teams: Map<string, { id: string, members: { id: string, char: string }[] }>, readyN: number, champ: number, awards: { pundit: string | null, fan: string | null } | null } | null} */
   let night = null;
   let crowd = Crowd.createCrowd();
-  /** @type {Map<string, number>} last animal each phone picked, kept across nights */ const lastPick = new Map();
   /** @type {any[]} the last 20 sim ticks, oldest first (what the bots may look at) */ const hist = [];
 
   const humans = () => joined.filter((p) => !p.bot);
@@ -149,8 +152,12 @@ function build(ctx, headless) {
   /** @param {string} t @param {Record<string, any>} [o] */
   const emit = (t, o = {}) => ctx.broadcastEvent({ t, ...o });
 
-  /** Crew member by index, never one already in the match. @param {number} want @param {string[]} taken */
-  const crew = (want, taken) => { let i = ((want % CHARS.length) + CHARS.length) % CHARS.length; while (taken.includes(CHARS[i])) i = (i + 1) % CHARS.length; return CHARS[i]; };
+  /** @param {number} i */
+  const wrap = (i) => ((i % CHARS.length) + CHARS.length) % CHARS.length;
+  /** Crew member by index, never one in `taken` (all six taken: the wanted one). @param {number} want @param {string[]} taken */
+  const crew = (want, taken) => { for (let k = 0; k < CHARS.length; k++) if (!taken.includes(CHARS[wrap(want + k)])) return CHARS[wrap(want + k)]; return CHARS[wrap(want)]; };
+  /** A bot's character: clear of the first `avoid` list that still leaves one free. @param {number} want @param {...string[]} avoid */
+  const botCrew = (want, ...avoid) => crew(want, avoid.find((l) => CHARS.some((c) => !l.includes(c))) ?? []);
 
   /** @param {"a"|"b"} side @param {{ id: string, pid: string|null, human: boolean, char: string }} e @returns {Seat} */
   function mkSeat(side, e) {
@@ -178,11 +185,16 @@ function build(ctx, headless) {
     const isHuman = (/** @type {string} */ id) => !headless && joined.some((p) => p.id === id && !p.bot);
     clearMatch();
     /** @type {string[]} */ const taken = [];
+    /** @type {Map<string, string>} */ const chars = new Map();
+    const members = [...ta.members, ...tb.members], wanted = members.map((e) => e.char);
+    // humans are seated first; a twin's replacement is a character none of the four asked for, so nobody else is pushed off theirs
+    for (const e of members.sort((x, y) => Number(isHuman(y.id)) - Number(isHuman(x.id)))) {
+      const ch = taken.includes(e.char) ? crew(CHARS.indexOf(/** @type {any} */ (e.char)) + 1, [...wanted, ...taken]) : e.char;
+      taken.push(ch); chars.set(e.id, ch);
+    }
     const mk = (/** @type {"a"|"b"} */ side, /** @type {{ id: string, char: string }} */ e) => {
-      const ch = taken.includes(e.char) ? crew(CHARS.indexOf(/** @type {any} */ (e.char)) + 1, taken) : e.char;
-      taken.push(ch);
       const h = isHuman(e.id);
-      return mkSeat(side, { id: e.id, pid: h ? e.id : null, human: h, char: ch });
+      return mkSeat(side, { id: e.id, pid: h ? e.id : null, human: h, char: /** @type {string} */ (chars.get(e.id)) });
     };
     const sa = ta.members.map((e) => mk("a", e)), sb = tb.members.map((e) => mk("b", e));
     all = [...sa, ...sb];
@@ -225,7 +237,7 @@ function build(ctx, headless) {
 
   // ---- bots (ai.js): perceive a view REACT_TICKS old, act through the phone path (press / setBlock / stick) ----
   /** A fighter as a bot may see it: what the TV shows (plain numbers; no inputs: a held BLOCK is not drawn, R42; the guard bar is). @param {Seat} s */
-  const seen = (s) => ({ x: s.f.x, y: s.f.y, facing: s.f.facing, state: s.f.state, move: s.f.move, mt: s.f.mt, hpPct: hpPctOf(s.f), guard: s.f.guard, seq: s.f.moveSeq,
+  const seen = (s) => ({ char: s.f.char, x: s.f.x, y: s.f.y, facing: s.f.facing, state: s.f.state, move: s.f.move, mt: s.f.mt, hpPct: hpPctOf(s.f), guard: s.f.guard, seq: s.f.moveSeq,
     meter: meters[s.side].v, ls: s.f.lastStand === "ready", air: s.f.y > 0 || s.f.airT >= 0 });
 
   /** The view a seat's bot gets: the snapshot from `VIEW_LAG` ticks ago, from its own point of view. @param {Seat} s */
@@ -278,13 +290,13 @@ function build(ctx, headless) {
       meterEvent(meters, e, (id) => sideOf(id));
       cur.hs = Math.max(cur.hs, e.hitstop ?? 0);
       emit(e.type, { by: e.by, on: e.on, move: e.move, dmg: e.scaled, x: r3(on?.f.x ?? 0), y: r3((on?.f.y ?? 0) + 0.9) });
-      const m = MOVES[/** @type {import('./moves.js').MoveId} */ (e.move)], heavy = m.kind !== "light";
+      const m = movesOf(by?.f.char)[/** @type {import('./moves.js').MoveId} */ (e.move)], heavy = m.kind !== "light";
       if (e.type === "hit" || e.type === "grab") {
         cur.clean = cur.clean ?? (by ? by.side : null);
         buzz(by, heavy ? HAPTIC.landHeavy : HAPTIC.landLight);
         if (heavy) buzz(on, HAPTIC.hurtHeavy);
         if (on && on.f.combo >= 3) emit("combo", { by: e.by, on: e.on, n: on.f.combo });
-        if (e.move === "ULT") { emit("ultHit", { by: e.by, on: e.on }); cur.cine = true; buzz(on, HAPTIC.ultHit); }
+        if (e.move === "ULT") { emit("ultHit", { by: e.by, on: e.on }); cur.cine = true; cur.on = e.on; buzz(on, HAPTIC.ultHit); }
       } else if (e.type === "counter") { cur.clean = cur.clean ?? (by ? by.side : null); buzz(by, HAPTIC.landHeavy); buzz(on, HAPTIC.hurtHeavy); }
       else if (e.type === "trade") cur.trade = true;
       else if (e.type === "block") { buzz(on, HAPTIC.blocked); if (e.move === "ULT") emit("ultBlock", { by: e.by, on: e.on }); }
@@ -303,9 +315,11 @@ function build(ctx, headless) {
       const bs = all.find((q) => q.f === Tag.benchOf(t));
       if (bs && !bs.human && !t.rescued && partnerTags(hpPctOf(Tag.activeOf(t)), Tag.canTag(t, tick), hpPctOf(bs.f)) && doTag(t)) t.rescued = true;
     }
-    // 2. stepFighter x2
+    // 2. both pushes glide, then stepFighter x2 (neither side moves first)
+    glide(seats[0].f, seats[1].f);
     const was = seats.map((s) => actionable(s.f));
     const outs = seats.map((s) => stepFighter(s.f, opp(s).f, tick));
+    part(seats[0].f, seats[1].f);
     // the ult (R27): buffered for BUFFER_TICKS like other presses; fires on the first tick the fighter is actionable + grounded and the meter / a Last Stand charge allows.
     // It has priority: a normal move or dash / jump that only just began this tick is overridden (and its buffered press dropped), so mashing never starves it.
     seats.forEach((s, i) => {
@@ -325,10 +339,10 @@ function build(ctx, headless) {
     // specials and the projectile spawn (after the ult decision: an overridden move never announces itself)
     seats.forEach((s, i) => {
       const out = outs[i];
-      if (out.started && out.started === s.f.move && SPECIAL_MOVES.has(out.started)) emit("special", { by: s.id, move: out.started });
-      if (out.active && s.f.move === "SIG_PROJ" && s.projSeq !== s.f.moveSeq) {
+      if (out.started && out.started === s.f.move && movesOf(s.f.char)[out.started].kind === "special") emit("special", { by: s.id, move: out.started });
+      if (out.active && s.f.move && movesOf(s.f.char)[s.f.move].proj && s.projSeq !== s.f.moveSeq) {
         s.projSeq = s.f.moveSeq;
-        const p = spawn(projectiles, s.f, tick);
+        const p = spawn(projectiles, s.f, tick, s.f.move);
         if (p) emit("projectile", { by: s.id, x: r3(p.x), dir: p.dir });
       }
     });
@@ -338,7 +352,9 @@ function build(ctx, headless) {
       if (f.shoveReq && canShove(meters[s.side], f)) {
         spendShove(meters[s.side]);
         const o = opp(s).f;
-        o.x = shoveX(f, o);
+        // the blocked hit that opened the shove may still be pushing him back: what is left of that is added, not dropped
+        const rest = o.push?.curve === BLOCK_CURVE ? o.push.dx * o.push.curve.slice(o.push.i).reduce((n, v) => n + v, 0) : 0;
+        startPush(o, shoveX(f, { ...o, x: Math.max(-STAGE_HALF, Math.min(STAGE_HALF, o.x + rest)) }) - o.x);
         f.state = "idle"; f.stun = 0; f.mt = 0;
         emit("shove", { by: s.id, on: o.id });
       }
@@ -376,18 +392,25 @@ function build(ctx, headless) {
     if (!match || seats.length < 2) return;
     if (freeze > 0) { freeze--; froze = true; stepMatch(match, TICK, { hpPct: hpPcts(), frozen: true }); return; }
     tick++;
-    cur = { hs: 0, cine: false, clean: null, trade: false, flash: false };
+    cur = { hs: 0, cine: false, on: "", clean: null, trade: false, flash: false };
     let ko = /** @type {"a"|"b"|"both"|null} */ (null);
     if (match.phase === "fight") {
       fightStep();
       const dead = seats.filter((s) => s.f.hpNow <= 0 && (!teams || !Tag.isOut(teamOf(s), s.f)));
-      for (const s of dead) { s.f.state = "ko"; s.f.move = null; s.f.y = 0; s.f.vy = 0; s.f.stun = 0; buzz(s, HAPTIC.ko); }
+      for (const s of dead) { if (s.f.state !== "ko" && (s.f.state !== "hitstun" || s.f.y > 0)) s.f.wallUsed = true; // only a body knocked back on its feet can still bounce
+        s.f.state = "ko"; s.f.move = null; s.f.y = 0; s.f.vy = 0; s.f.stun = 0; buzz(s, HAPTIC.ko); }
       if (teams) { // Tag: a KO is the partner's cue; the ROUND is lost only when both fighters of a team are down
         /** @type {("a"|"b")[]} */ const lost = [];
         for (const s of dead) { if (Tag.onKo(teamOf(s), tick).teamOut) lost.push(s.side); }
         ko = lost.length === 2 ? "both" : lost.length === 1 ? lost[0] : null;
       } else ko = dead.length === 2 ? "both" : dead.length === 1 ? dead[0].side : null;
-    } else { projectiles = []; for (const s of seats) { s.f.ultReq = false; settle(s); } }
+    } else {
+      projectiles = [];
+      glide(seats[0].f, seats[1].f); // the finishing blow still carries the body, into the wall too
+      for (const s of seats) { s.f.ultReq = false; settle(s); }
+      part(seats[0].f, seats[1].f);
+      onHits(wallBounces(seats[0].f, seats[1].f));
+    }
     const prev = match.phase;
     for (const e of stepMatch(match, TICK, { hpPct: hpPcts(), ko, clean: cur.trade ? null : cur.clean })) onMatchEvent(e);
     if (headless && prev === "fight" && (match.phase === "ko" || match.phase === "timeup")) {
@@ -396,7 +419,7 @@ function build(ctx, headless) {
     }
     if (prev === "between" && match.phase === "intro") resetRound();
     freeze = cur.cine ? ULT_FREEZE : cur.hs;
-    if (freeze > 0) freezeInfo = { of: freeze, kind: cur.cine ? "cine" : cur.flash ? "flash" : "hit" };
+    if (freeze > 0) freezeInfo = { of: freeze, kind: cur.cine ? "cine" : cur.flash ? "flash" : "hit", ...(cur.cine ? { on: cur.on } : {}) };
     if (match.phase === "done" && !headless && linger > 0 && --linger <= 0) nextMatch();
   }
 
@@ -430,13 +453,32 @@ function build(ctx, headless) {
   /** Still in the bracket: an entrant (its team in Tag) who has not lost. @param {string} rawId */
   const alive = (rawId) => { const id = entrantOf(rawId); return !!night && !!night.bracket && night.bracket.entrants.some((e) => e.id === id) &&
     !night.bracket.rounds.some((r) => r.some((m) => m.winner !== null && m.winner !== id && (m.a === id || m.b === id))); };
+  /** Where a player's pick (or a lobby bot) starts: the alley character, else by slot. @param {Player} p */
+  const homeOf = (p) => { const i = CHARS.indexOf(/** @type {any} */ (p.char)); return i < 0 ? wrap(p.slot) : i; };
   /** @param {Player} p */
-  function addPicker(p) { if (night && !night.picks.has(p.id)) night.picks.set(p.id, { ci: lastPick.get(p.id) ?? (((p.slot % CHARS.length) + CHARS.length) % CHARS.length), ready: false, dir: 0, vdir: 0, at: 0 }); }
+  function addPicker(p) { if (night && !night.picks.has(p.id)) night.picks.set(p.id, { ci: homeOf(p), ready: false, dir: 0, vdir: 0, at: 0, takenUntil: 0 }); }
+
+  // TAKEN (docs/40 §7): a character belongs to the first who readies on it. More than six pickers: twins are allowed.
+  const oneEach = () => !!night && night.picks.size <= CHARS.length;
+  const readyHeld = () => [...(night?.picks.values() ?? [])].filter((k) => k.ready).map((k) => k.ci);
+  /** Move a pick off a held character, to the next free one, preferably not in `shy`. @param {{ ci: number, takenUntil: number }} pk @param {number[]} held @param {number[]} [shy] */
+  function moveOff(pk, held, shy = []) {
+    if (!held.includes(pk.ci)) return;
+    const free = CHARS.map((_, k) => wrap(pk.ci + k)).filter((i) => !held.includes(i));
+    pk.ci = free.find((i) => !shy.includes(i)) ?? free[0] ?? pk.ci;
+    pk.takenUntil = now + TAKEN_TICKS;
+  }
+  /** One each: of two ready twins (left over from seven) the later is un-readied, and nobody unready stays on a ready player's character. */
+  function settlePicks() {
+    if (!night || !oneEach()) return;
+    /** @type {number[]} */ const held = [];
+    for (const pk of [...night.picks.values()].filter((k) => k.ready).sort((a, b) => a.at - b.at)) if (held.includes(pk.ci)) pk.ready = false; else held.push(pk.ci);
+    for (const pk of night.picks.values()) if (!pk.ready) moveOff(pk, held);
+  }
 
   /** A fresh night at the pick screen (also after the champion). */
   function newNight() {
     clearMatch();
-    if (night) for (const [id, pk] of night.picks) lastPick.set(id, pk.ci);
     night = { stage: "pick", picks: new Map(), mode: night ? night.mode : "duel", warm: -1, bracket: null, ents: new Map(), teams: new Map(), readyN: 0, champ: 0, awards: null };
     crowd = Crowd.createCrowd();
     for (const p of humans()) Crowd.join(crowd, p.id);
@@ -449,8 +491,9 @@ function build(ctx, headless) {
   /** @param {string} id */
   function ready(id) {
     const pk = night?.picks.get(id);
-    if (!night || !pk || pk.ready) return;
+    if (!night || !pk || pk.ready || now < pk.takenUntil - TAKEN_TICKS + MOVED_GRACE_TICKS) return;
     pk.ready = true; pk.at = ++night.readyN;
+    settlePicks();
     if (night.warm < 0) night.warm = WARM_TICKS;
     if (allReady()) startNight();
   }
@@ -459,27 +502,36 @@ function build(ctx, headless) {
     if (!night) return;
     const ids = [...night.picks.keys()].filter((id) => joined.some((p) => p.id === id));
     if (!ids.length) return;
+    if (oneEach()) { // the timer ran out: the unready share nothing, first in join order first
+      const held = readyHeld(), all = [...night.picks.values()];
+      for (const pk of all) if (!pk.ready) { moveOff(pk, held, all.filter((k) => k !== pk).map((k) => k.ci)); held.push(pk.ci); }
+    }
     night.ents.clear();
     for (const id of ids) night.ents.set(id, { id, char: CHARS[night.picks.get(id)?.ci ?? 0] });
+    const held = charsOf();
     const lobby = joined.filter((p) => p.bot).slice(0, Math.max(0, MAX_FIGHTERS - ids.length)); // lobby bots (docs/16) sit after the humans
-    for (const p of lobby) night.ents.set(p.id, { id: p.id, char: CHARS[((p.slot % CHARS.length) + CHARS.length) % CHARS.length] });
+    for (const p of lobby) night.ents.set(p.id, { id: p.id, char: botCrew(homeOf(p), charsOf(), held) });
     night.teams.clear();
     if (night.mode === "tag") { startTagNight(ids, lobby); return; }
     night.bracket = createBracket([...ids.map((id) => ({ id, bot: false })), ...lobby.map((p) => ({ id: p.id, bot: true }))], { byes: false }, ctx.rng);
     let n = 0;
-    for (const e of night.bracket.entrants) if (e.bot && !night.ents.has(e.id)) night.ents.set(e.id, { id: e.id, char: CHARS[(++n * 5 + 1) % CHARS.length] });
+    for (const e of night.bracket.entrants) if (e.bot && !night.ents.has(e.id)) night.ents.set(e.id, { id: e.id, char: botCrew(++n * 5 + 1, charsOf(), held) });
     night.stage = "fight"; night.warm = -1;
     nextMatch();
   }
+
+  /** The characters of tonight's entrants so far. */
+  const charsOf = () => [...(night?.ents.values() ?? [])].map((e) => e.char);
 
   /** Tag: teams of two in READY order (humans first, bots fill), bracket of 2-4 teams padded with bot teams. @param {string[]} ids pickers @param {Player[]} lobby */
   function startTagNight(ids, lobby) {
     if (!night) return;
     const nt = night, order = [...ids].sort((x, y) => (nt.picks.get(x)?.at || 1e9) - (nt.picks.get(y)?.at || 1e9));
     const ft = Tag.formTeams([...order.map((id) => ({ id, human: true })), ...lobby.map((p) => ({ id: p.id, human: false }))], ctx.rng);
+    const humanChars = ids.map((id) => /** @type {string} */ (nt.ents.get(id)?.char));
     let n = 0;
-    /** @param {string} id @param {string[]} taken */
-    const botChar = (id, taken) => { const c = crew(++n * 5 + 1, taken); nt.ents.set(id, { id, char: c }); return c; };
+    /** @param {string} id @param {string[]} team */
+    const botChar = (id, team) => { const c = botCrew(++n * 5 + 1, [...charsOf(), ...team], [...humanChars, ...team], team); nt.ents.set(id, { id, char: c }); return c; };
     for (const t of ft) {
       const taken = t.members.map((m) => nt.ents.get(m.id)?.char).filter((c) => c);
       for (const m of t.members) if (!nt.ents.has(m.id)) taken.push(botChar(m.id, /** @type {string[]} */ (taken)));
@@ -547,8 +599,11 @@ function build(ctx, headless) {
     }
     if (s.f.lastStand === "ready") return "LAST STAND!";
     if (canUlt(meters[s.side], s.f)) return "ULT READY!";
-    if (match.phase === "between") return "Next round";
-    return "GRAB = BLOCK+PUNCH";
+    if (match.phase !== "fight") return "Next round";
+    // the moves (docs/42 §7): the grab for the round's first seconds, the forward special while the stick is held toward, else the other two in turn (the sim's ticks: match.t)
+    if (match.t < TIP_GRAB_TICKS) return "GRAB = BLOCK+PUNCH";
+    if (dirOf(s.input.dx, s.input.dy, s.f.facing) === "f") return `SPECIAL = ${moveName(s.f.char, "S_FWD")}`;
+    return Math.floor((match.t - TIP_GRAB_TICKS) / TIP_SWAP_TICKS) % 2 ? `UP+SPEC = ${moveName(s.f.char, "S_UP")}` : `SPECIAL = ${moveName(s.f.char, "S_OWN")}`;
   }
 
   /** Is this phone fighting the match on screen right now? @param {string} id */
@@ -576,7 +631,10 @@ function build(ctx, headless) {
     const pk = night.picks.get(p.id);
     if (night.stage === "pick" && pk) { // ←/→ cycles the animals once per push; the chooser's ↑/↓ toggles the mode (edge-triggered)
       const d = Math.abs(dx) >= 0.6 ? Math.sign(dx) : Math.abs(dx) < 0.3 ? 0 : pk.dir;
-      if (d !== 0 && d !== pk.dir && !pk.ready) pk.ci = (pk.ci + d + CHARS.length) % CHARS.length;
+      if (d !== 0 && d !== pk.dir && !pk.ready) {
+        const held = oneEach() ? readyHeld() : [];
+        for (let k = 0; k < CHARS.length; k++) { pk.ci = wrap(pk.ci + d); if (!held.includes(pk.ci)) break; }
+      }
       pk.dir = d;
       const v = Math.abs(dy) >= 0.6 ? Math.sign(dy) : Math.abs(dy) < 0.3 ? 0 : pk.vdir;
       if (v !== 0 && v !== pk.vdir && humans()[0]?.id === p.id) night.mode = night.mode === "duel" ? "tag" : "duel";
@@ -602,7 +660,7 @@ function build(ctx, headless) {
       if (p.bot) return; // a lobby bot is no picker and no crowd: startNight seats it after the humans, the bracket pads the rest
       Crowd.join(crowd, p.id);
       if (!night) { newNight(); return; }
-      if (night.stage === "pick") { if (pickers().some((q) => q.id === p.id)) addPicker(p); return; }
+      if (night.stage === "pick") { if (pickers().some((q) => q.id === p.id)) { addPicker(p); settlePicks(); } return; }
       const own = all.find((s) => s.id === p.id);
       if (own) { own.pid = p.id; own.human = true; own.input = { dx: 0, dy: 0 }; } // reconnect: take the fighter back
       if (night.bracket && night.ents.has(p.id)) botTeam(p.id, false);
@@ -620,6 +678,7 @@ function build(ctx, headless) {
       night.picks.delete(p.id);
       if (night.stage === "pick") { // never stall on >8 phones: the next crowd phone takes the empty seat
         for (const q of humans()) if (night.picks.size < MAX_FIGHTERS) addPicker(q);
+        settlePicks();
         if (![...night.picks.values()].some((k) => k.ready)) night.warm = -1;
       }
       if (night.bracket && night.ents.has(p.id)) botTeam(p.id); // a fighter's phone left: a bot takes over for the rest of the night
@@ -666,14 +725,14 @@ function build(ctx, headless) {
       return {
         phase: !night ? "waiting" : night.stage === "pick" ? "pick" : night.stage === "champion" ? "champion" : !match ? "waiting" : match.phase === "done" ? "over" : "match",
         mode: night ? night.mode : "duel",
-        freeze: freeze > 0 || froze ? { n: freeze, of: freezeInfo.of, kind: freezeInfo.kind } : null,
+        freeze: freeze > 0 || froze ? { n: freeze, ...freezeInfo } : null,
         stage: { half: STAGE_HALF, gap: seats.length === 2 ? r3(Math.abs(seats[0].f.x - seats[1].f.x)) : 0 },
         match: match
           ? { round: match.round, clock: r1(match.clock), wins: { ...match.wins }, toWin: match.toWin, phase: match.phase, sudden: match.sudden,
             result: match.result ? { winner: idOfSide(match.result.winner), by: match.result.by } : null }
           : null,
         fighters: all.map((s) => {
-          const f = s.f, m = f.move ? MOVES[f.move] : null;
+          const f = s.f, m = f.move ? movesOf(f.char)[f.move] : null;
           return {
             id: s.id, char: f.char, side: s.side, team: s.side, x: r3(f.x), y: r3(f.y), facing: f.facing, state: f.state, move: f.move, mt: f.mt,
             hpPct: r1(hpPctOf(f)), red: r1((f.red / f.hpMax) * 100), guard: Math.round(f.guard), ult: ultPct(s), lastStand: f.lastStand, combo: f.combo,
@@ -690,7 +749,7 @@ function build(ctx, headless) {
         pick: night && night.stage === "pick" ? {
           mode: night.mode, chooser,
           warm: night.warm < 0 ? null : r1(night.warm * TICK),
-          picks: [...night.picks].map(([id, pk]) => ({ id, char: CHARS[pk.ci], ready: pk.ready })),
+          picks: [...night.picks].map(([id, pk]) => ({ id, char: CHARS[pk.ci], ready: pk.ready, taken: now < pk.takenUntil })),
         } : null,
         bracket: night && night.bracket ? {
           size: night.bracket.size, rounds: night.bracket.rounds.map((r) => r.map((m) => ({ a: m.a, b: m.b, winner: m.winner, bots: m.bots }))),

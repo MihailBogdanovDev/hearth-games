@@ -26,7 +26,7 @@ export function screenAllowed({ address, headers, allowLan = false }) {
 }
 
 /** Did this connection come through a tunnel or proxy (sharing online), and from which internet address?
- * The address is kept in memory only, to keep a kicked online player out of this room.
+ * The address is kept in memory only, for the wrong-code limits.
  * @param {Record<string, unknown> | undefined} headers @returns {{ remote: boolean, ip: string | null }} */
 export function proxiedFrom(headers) {
   const h = headers || {};

@@ -7,10 +7,10 @@ import { TICK } from "../moves.js";
 const CREW = ["snaps", "dart", "riot", "ringo", "silk", "christy"];
 function mulberry(a) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-function night(n, seed = 3) {
+function night(n, seed = 3, chars = []) {
   const roster = [], events = [];
   const game = createGame({ roomCode: "T", players: () => roster, broadcastEvent: (e) => events.push(e), rng: mulberry(seed), now: () => 0 });
-  const join = (i) => { const p = { id: `p${i}`, name: `P${i}`, slot: i - 1, color: "#fff" }; roster.push(p); game.onPlayerJoin(p); return p; };
+  const join = (i) => { const p = { id: `p${i}`, name: `P${i}`, slot: i - 1, color: "#fff", ...(chars[i - 1] ? { char: chars[i - 1] } : {}) }; roster.push(p); game.onPlayerJoin(p); return p; };
   const leave = (p) => { roster.splice(roster.indexOf(p), 1); game.onPlayerLeave(p); };
   const ps = []; for (let i = 1; i <= n; i++) ps.push(join(i));
   const st = () => game.getState();
@@ -93,10 +93,11 @@ test("pick: the 20 s warm-up starts at the first ready; all ready starts at once
 });
 
 test("pick: two fighters in one match never share an animal (the second is reassigned)", () => {
-  const { ps, ready, st, flick } = night(2);
+  const { ps, ready, st, flick, ticks } = night(2);
   flick(ps[1], -1); // p2: dart -> snaps (same as p1)
   assert.equal(st().pick.picks[1].char, "snaps");
   ready(...ps);
+  ticks(0.5); ready(ps[1]); // the press that came with the move was ignored
   const [a, b] = st().fighters;
   assert.equal(a.char, "snaps");
   assert.notEqual(a.char, b.char);
@@ -433,4 +434,169 @@ test("R43: a bot partner rescue-tags at most once per round per team", () => {
   });
   assert.ok(rescues > 10, `bots do rescue (${rescues})`);
   assert.ok([...per.values()].every((n) => n <= 1), JSON.stringify([...per]));
+});
+
+// ---- your alley character and the TAKEN rule (docs/40 §7) ----
+const pickOf = (h, p) => h.st().pick.picks.find((f) => f.id === p.id);
+const picks = (h) => h.st().pick.picks.map((p) => p.char);
+const lobbyBot = (h, id, slot, char) => { const b = { id, name: id, slot, color: "#888", bot: true, ...(char ? { char } : {}) }; h.roster.push(b); h.game.onPlayerJoin(b); return b; };
+
+test("alley: the pick opens on your character; without one, or with an unknown id, by slot", () => {
+  assert.deepEqual(picks(night(4, 3, ["silk", null, "nobody", "snaps"])), ["silk", "dart", "riot", "snaps"]);
+});
+
+test("alley: a swap lasts one night; the next opens on your alley character again", () => {
+  const h = night(1, 3, ["silk"]);
+  h.flick(h.ps[0], 1);
+  assert.equal(pickOf(h, h.ps[0]).char, "christy");
+  h.ready(h.ps[0]);
+  assert.equal(h.st().fighters[0].char, "christy");
+  h.until((s) => s.phase === "pick"); // the idle phone loses, then the champion screen
+  assert.deepEqual(picks(h), ["silk"]);
+});
+
+test("taken: the first to ready has it; the other is moved on, not ready, TAKEN for 1.5 s", () => {
+  const h = night(2, 3, ["dart", "dart"]);
+  assert.ok(h.st().pick.picks.every((p) => p.taken === false));
+  h.ready(h.ps[0]);
+  assert.deepEqual(pickOf(h, h.ps[1]), { id: "p2", char: "riot", ready: false, taken: true });
+  assert.equal(pickOf(h, h.ps[0]).taken, false);
+  assert.equal(h.st().phase, "pick");
+  h.ticks(1.4); assert.equal(pickOf(h, h.ps[1]).taken, true);
+  h.ticks(0.2); assert.equal(pickOf(h, h.ps[1]).taken, false);
+  h.ready(h.ps[1]);
+  assert.deepEqual(h.st().fighters.map((f) => f.char), ["dart", "riot"]);
+});
+
+test("taken: a move skips a character another ready player holds, and so does the stick, both ways", () => {
+  const h = night(3, 3, ["riot", "dart", "dart"]);
+  h.ready(h.ps[0], h.ps[1]);
+  assert.equal(pickOf(h, h.ps[2]).char, "ringo");
+  h.flick(h.ps[2], -1);
+  assert.equal(pickOf(h, h.ps[2]).char, "snaps", "over riot and dart");
+  h.flick(h.ps[2], 1);
+  assert.equal(pickOf(h, h.ps[2]).char, "ringo");
+});
+
+test("taken: moved while holding the stick, it does not step again until the stick is let go", () => {
+  const h = night(2, 3, ["dart", "snaps"]);
+  h.stick(h.ps[1], 1, 0);
+  h.ready(h.ps[0]);
+  assert.equal(pickOf(h, h.ps[1]).char, "riot", "stepped onto dart, then dart went");
+  h.stick(h.ps[1], 1, 0);
+  assert.equal(pickOf(h, h.ps[1]).char, "riot");
+  h.flick(h.ps[1], 0); h.flick(h.ps[1], 1);
+  assert.equal(pickOf(h, h.ps[1]).char, "ringo");
+});
+
+test("taken: someone who joins on a held character is moved at once; a ready player who leaves frees it", () => {
+  const h = night(2, 3, ["dart", "snaps", "dart"]);
+  h.ready(h.ps[0]);
+  const late = h.join(3);
+  assert.deepEqual(pickOf(h, late), { id: "p3", char: "riot", ready: false, taken: true });
+  h.leave(h.ps[0]);
+  assert.equal(pickOf(h, late).char, "riot", "nobody is pushed back");
+  h.flick(late, -1);
+  assert.equal(pickOf(h, late).char, "dart");
+});
+
+test("taken: the timer gives a shared character to the first in join order and moves the other to one nobody points at", () => {
+  for (const mode of ["duel", "tag"]) {
+    const h = night(4, 3, ["dart", "dart", "riot", "snaps"]);
+    if (mode === "tag") h.flick(h.ps[0], 0, -1);
+    h.ready(h.ps[3]);
+    h.ticks(21);
+    const s = h.st(), chars = s.bracket.chars;
+    assert.equal(s.mode, mode);
+    assert.deepEqual(h.ps.map((p) => chars[p.id]), ["dart", "ringo", "riot", "snaps"], mode);
+  }
+});
+
+test("taken: with seven or eight people twins stay, and one match still never has two the same", () => {
+  for (const n of [7, 8]) {
+    const h = night(n, 3, Array(n).fill("dart"));
+    h.ready(h.ps[0]);
+    assert.ok(h.st().pick.picks.every((p) => p.char === "dart" && !p.taken));
+    h.flick(h.ps[1], 1); h.flick(h.ps[1], -1);
+    assert.equal(pickOf(h, h.ps[1]).char, "dart", "the stick lands on a held one too");
+    h.ready(...h.ps.slice(1));
+    const s = h.st();
+    assert.equal(s.phase, "match");
+    assert.equal(new Set(s.fighters.map((f) => f.char)).size, 2);
+    assert.ok(h.ps.every((p) => s.bracket.chars[p.id] === "dart"));
+  }
+});
+
+test("taken: seven down to six, the unready move off what a ready player holds", () => {
+  const h = night(7, 3, Array(7).fill("dart"));
+  h.ready(h.ps[0]);
+  h.leave(h.ps[6]);
+  assert.equal(pickOf(h, h.ps[0]).char, "dart");
+  assert.ok(h.st().pick.picks.slice(1).every((p) => p.char === "riot" && p.taken));
+});
+
+test("taken: seven down to six, of two ready twins the later one is un-readied and moved", () => {
+  const h = night(7, 3, Array(7).fill("dart"));
+  h.ready(h.ps[1], h.ps[0]); // p2 first: readiness order decides, not join order
+  h.leave(h.ps[6]);
+  assert.deepEqual(pickOf(h, h.ps[1]), { id: "p2", char: "dart", ready: true, taken: false });
+  assert.deepEqual(pickOf(h, h.ps[0]), { id: "p1", char: "riot", ready: false, taken: true });
+  assert.equal(h.st().phase, "pick");
+});
+
+test("taken: a READY within 0.5 s of being moved is ignored (it was meant for the old character)", () => {
+  for (const mode of ["duel", "tag"]) {
+    const h = night(2, 3, ["dart", "dart"]);
+    if (mode === "tag") h.flick(h.ps[0], 0, -1);
+    h.ready(h.ps[0], h.ps[1]);
+    assert.equal(h.st().phase, "pick", mode);
+    assert.deepEqual(pickOf(h, h.ps[1]), { id: "p2", char: "riot", ready: false, taken: true });
+    h.ticks(14 / 30); h.ready(h.ps[1]);
+    assert.equal(pickOf(h, h.ps[1]).ready, false, "14 ticks after");
+    h.ticks(1 / 30); h.ready(h.ps[1]);
+    assert.equal(h.st().phase, "match", mode);
+    assert.equal(h.st().mode, mode);
+  }
+});
+
+test("alley: seven people in Tag, moving one twin never pushes another member off their own character", () => {
+  const own = ["dart", "dart", "riot", "ringo", "riot", "ringo", "silk"];
+  for (let seed = 1; seed <= 40; seed++) {
+    const h = night(7, seed, own);
+    h.flick(h.ps[0], 0, -1);
+    h.ready(...h.ps);
+    const { fighters, bracket } = h.st(), want = fighters.map((f) => bracket.chars[f.id]);
+    assert.equal(new Set(fighters.map((f) => f.char)).size, 4, `seed ${seed}`);
+    fighters.forEach((f, i) => { if (want.filter((c) => c === want[i]).length === 1) assert.equal(f.char, want[i], `seed ${seed} ${f.id} of ${want}`); });
+  }
+});
+
+test("alley: lobby bots and filler bots take characters no human holds", () => {
+  for (const mode of ["duel", "tag"]) {
+    for (let seed = 1; seed <= 6; seed++) {
+      const h = night(3, seed, ["riot", "silk", "christy"]);
+      if (mode === "tag") h.flick(h.ps[0], 0, -1);
+      lobbyBot(h, "b1", 3, "riot"); lobbyBot(h, "b2", 4, "silk");
+      h.ready(...h.ps);
+      const chars = h.st().bracket.chars, bots = Object.keys(chars).filter((id) => !h.ps.some((p) => p.id === id));
+      assert.ok(bots.length >= 2);
+      for (const id of bots) assert.ok(!["riot", "silk", "christy"].includes(chars[id]), `${mode} ${seed} ${id} ${chars[id]}`);
+    }
+  }
+  const h = night(2, 3, ["riot", "silk"]);
+  lobbyBot(h, "b1", 2, "ringo");
+  h.ready(...h.ps);
+  assert.equal(h.st().bracket.chars.b1, "ringo", "a lobby bot keeps its own when free");
+});
+
+test("alley: six humans in Tag keep their own characters in every match seat; bots are the ones to change", () => {
+  const own = ["snaps", "dart", "riot", "ringo", "silk", "christy"];
+  for (let seed = 1; seed <= 20; seed++) {
+    const h = night(6, seed, own);
+    h.flick(h.ps[0], 0, -1);
+    h.ready(...h.ps);
+    const f = h.st().fighters;
+    assert.equal(new Set(f.map((x) => x.char)).size, 4);
+    for (const [i, p] of h.ps.entries()) { const x = f.find((q) => q.id === p.id); if (x) assert.equal(x.char, own[i], `seed ${seed} ${p.id}`); }
+  }
 });

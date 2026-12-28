@@ -9,7 +9,8 @@ import { CLIPS_NEEDED, PAIR } from "../screen/anim3d.js";
 
 class Action {
   constructor(clip) { this.clip = clip; this.time = 0; this.timeScale = 1; this.playing = false; }
-  getClip() { return this.clip; } reset() { this.time = 0; return this; } setLoop() { return this; } fadeIn() { return this; } fadeOut() { return this; } setEffectiveWeight() { return this; } play() { this.playing = true; return this; } isRunning() { return this.playing; } getEffectiveWeight() { return 1; }
+  getClip() { return this.clip; } reset() { this.time = 0; this.weight = 1; return this; } setLoop() { return this; } play() { this.playing = true; return this; } isRunning() { return this.playing; }
+  fadeIn() { return this; } fadeOut() { this.weight = 0; return this; } setEffectiveWeight(w) { this.weight = w; return this; } getEffectiveWeight() { return this.weight ?? 1; } // a fade is instant here
 }
 /** A mixer that really advances its actions (time += dt * timeScale), so the tests can read where a clip is. */
 class FakeMixer {
@@ -17,10 +18,23 @@ class FakeMixer {
   update(dt) { for (const a of this.actions) if (a.playing) a.time = Math.min(a.clip.duration, a.time + dt * a.timeScale); } stopAllAction() {} uncacheRoot() {}
 }
 const baseThree = makeThree({});
-/** @type {any} */ (globalThis).__FIGHT_THREE__ = new Proxy(baseThree, { get: (t, k) => (k === "AnimationMixer" ? FakeMixer : t[k]) });
+const vec = () => ({ x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; } });
+/** A mesh and a skin that keep the numbers set on them (the glove test reads them). */
+class SizedMesh extends baseThree.Mesh { constructor(g, m) { super(g, m); this.scale = vec(); this.position = vec(); } }
+const rig = () => {
+  const scene = new baseThree.Group(); scene.isRig = true;
+  for (const name of ["DEF-handL", "DEF-handR", "DEF-thumb01L", "DEF-thumb02L", ...["index", "middle", "ring", "pinky"].flatMap((f) => [`DEF-f_${f}01L`, `DEF-f_${f}01R`, `DEF-f_${f}02L`]), "DEF-thumb01R"]) {
+    const b = new baseThree.Group(); b.name = name; b.scale = vec(); scene.add(b);
+  }
+  return scene;
+};
+/** A root marked `real` gets three's own mixer (real crossfade weights); every other the fake one. */
+const REAL = await import("../vendor/three.bundle.min.js");
+const Mixer = function (root) { return root?.real ? new REAL.AnimationMixer(root) : new FakeMixer(); };
+/** @type {any} */ (globalThis).__FIGHT_THREE__ = new Proxy(baseThree, { get: (t, k) => (k === "AnimationMixer" ? Mixer : k === "Mesh" ? SizedMesh : k === "cloneSkinned" ? (s) => (s.isRig === true ? s : t.cloneSkinned(s)) : t[k]) });
 installDom();
 const meta = JSON.parse(readFileSync(fileURLToPath(new URL("../assets/clips.json", import.meta.url)), "utf8"));
-const { createActors, createProps, CHARS, KIT, cornerOf, hasFingers, tintKit, yawOf, hipsDrift } = await import("../screen/actors3d.js");
+const { createActors, createProps, V2_HAND, CHARS, KIT, cornerOf, hasFingers, tintKit, yawOf, hipsDrift } = await import("../screen/actors3d.js");
 const { THREE } = await import("../screen/three.js");
 
 const clips = Object.fromEntries([...CLIPS_NEEDED, "FIST"].map((n) => [n, { name: n, duration: meta[n]?.dur ?? 1, tracks: [] }]));
@@ -75,7 +89,7 @@ test("the cast follows the state: idle, an attack retimed by anim3d, a jump hand
   step(cast, state({ state: "attack", move: "L1", mt: 0 }));
   assert.equal(cast.diag().a.clip, "FT_Jab");
   step(cast, state({ state: "ult", move: "ULT", mt: 1 }));
-  assert.equal(cast.diag().a.clip, "FT_Butterfly_Kick");
+  assert.equal(cast.diag().a.clip, "SNP_Jaws");
   step(cast, state({ state: "prejump" })); assert.equal(cast.diag().a.clip, "FT_Jump_Up");
   step(cast, state({ state: "air", y: 0.5 }), 3); assert.equal(cast.diag().a.clip, "FT_Jump_Up");
   step(cast, state({ state: "air", y: 0.5 }), 20); assert.equal(cast.diag().a.clip, "FT_Fall_Idle", "after 0.4 s of air time the jump hands over to the fall");
@@ -102,7 +116,7 @@ test("a juggle: a hit on a body already in the air plays AIR_Hit", () => {
 test("R28 / Task 10: sync({ cine: true }) holds the KO'd fighter in the hit pose; the fall plays when the flag drops", () => {
   const { cast } = mk();
   step(cast, state({ state: "ult", move: "ULT", mt: 6 }, { state: "ko" }), 3, { cine: true });
-  assert.equal(cast.diag().b.clip, "AIR_Hit"); assert.equal(cast.diag().a.clip, "FT_Butterfly_Kick");
+  assert.equal(cast.diag().b.clip, "AIR_Hit"); assert.equal(cast.diag().a.clip, "SNP_Jaws");
   step(cast, state({ state: "ult", move: "ULT", mt: 6 }, { state: "ko" }), 90, { cine: true });
   assert.equal(cast.diag().b.clip, "AIR_Hit", "still held after 1.5 s");
   step(cast, state({}, { state: "ko" }), 1, { cine: false });
@@ -267,4 +281,109 @@ test("hit-stop: animDt 0 pauses the mixers, and the victim shakes +-0.03 m side 
   assert.equal(a.cur.time, ta, "the attacker's clip is paused"); assert.equal(b.cur ? b.cur.time : 0, t0, "so is the victim's");
   cast.sync(st, { dt: 1 / 60 });
   assert.equal(b.holder.position.x, 0.5, "no shake once the freeze ends"); assert.equal(a.holder.position.x, -1);
+});
+
+test("v2 hands: the finger roots shrink under a bigger glove lower on the hand; a v1 skin keeps the old glove and full fingers (docs/36)", () => {
+  const scenes = { a: rig(), b: rig() };
+  const cast = createActors({ scene: new THREE.Scene(), assets: { skins: { ...skins, snaps: { scene: scenes.a }, dart: { scene: scenes.b } }, clips, meta, v2: new Set(["snaps"]) } });
+  step(cast, state());
+  const bones = (s) => s.children.filter((b) => /^DEF-(f_|thumb)/.test(b.name));
+  for (const b of bones(scenes.a)) assert.equal(b.scale.x, /01[LR]$/.test(b.name) ? V2_HAND.finger : 1, `v2 ${b.name}`);
+  for (const b of bones(scenes.b)) assert.equal(b.scale.x, 1, `v1 ${b.name}`);
+  const size = (id) => cast.actors.get(id).gloves.map((g) => [g.scale.x, g.scale.y, g.scale.z, g.position.y]);
+  assert.deepEqual(size("a"), Array(2).fill([V2_HAND.glove, 0.9 * V2_HAND.glove, 1.15 * V2_HAND.glove, V2_HAND.y]));
+  assert.deepEqual(size("b"), Array(2).fill([1, 0.9, 1.15, 0.06]));
+});
+
+test("no clip scales a finger bone, so the v2 finger scale set once stays", () => {
+  for (const f of ["anims.glb", "poses.glb", "show.glb", "crew3d/celebrate.glb"]) {
+    const glb = readFileSync(fileURLToPath(new URL(`../assets/${f}`, import.meta.url))), json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8"));
+    const scaled = json.animations.flatMap((a) => a.channels).filter((c) => c.target.path === "scale" && /^DEF-(f_|thumb)/.test(json.nodes[c.target.node].name));
+    assert.equal(scaled.length, 0, f);
+  }
+});
+
+/** The hips tracks of the real clips, out of the .glb files. */
+function hipsClips(names) {
+  const out = {};
+  for (const file of ["anims.glb", "poses.glb"]) {
+    const glb = readFileSync(fileURLToPath(new URL(`../assets/${file}`, import.meta.url))), n = glb.readUInt32LE(12), json = JSON.parse(glb.subarray(20, 20 + n).toString("utf8"));
+    const bin = glb.subarray(20 + n + 8);
+    const read = (i) => { const a = json.accessors[i], v = json.bufferViews[a.bufferView], w = a.type === "VEC3" ? 3 : 1, stride = v.byteStride ?? w * 4; return Array.from({ length: a.count * w }, (_, k) => bin.readFloatLE((v.byteOffset ?? 0) + (a.byteOffset ?? 0) + Math.floor(k / w) * stride + (k % w) * 4)); };
+    for (const a of json.animations) {
+      const c = names.includes(a.name) && a.channels.find((c) => c.target.path === "translation" && /^DEF-hips$/.test(json.nodes[c.target.node].name));
+      if (c) out[a.name] = new REAL.AnimationClip(a.name, -1, [new REAL.VectorKeyframeTrack("DEF-hips.position", read(a.samplers[c.sampler].input), read(a.samplers[c.sampler].output))]);
+    }
+  }
+  return out;
+}
+
+test("get-up and fall: while two clips blend, both drifts are cancelled, so the hips stay where they lie (docs/42 §6)", () => {
+  const real = hipsClips(["FT_Idle", "FT_Hit_Head_Big_F", "FT_Knockdown", "FT_Get_Up", "FT_Sweep_Fall"]);
+  assert.equal(Object.keys(real).length, 5);
+  for (const move of ["H", "SWEEP"]) {
+    const root = new REAL.Object3D(), hips = new REAL.Object3D(); hips.name = "DEF-hips"; root.add(hips); root.real = true; root.isRig = true;
+    hips.position.fromArray(Array.from(real.FT_Idle.tracks[0].values.slice(0, 3)));
+    const cast = createActors({ scene: new THREE.Scene(), assets: { skins: { ...skins, dart: { scene: root } }, clips: { ...clips, ...real }, meta } });
+    let prev = null; const most = {};
+    const run = (s, frames) => {
+      for (let i = 0; i < frames; i++) {
+        cast.sync(state({}, { state: s, x: 1 }), { dt: 1 / 60 });
+        const b = cast.actors.get("b"), sn = Math.sin(b.yaw), cs = Math.cos(b.yaw), fwd = -hips.position.y, lat = hips.position.x;
+        const at = [b.holder.position.x + sn * fwd + cs * lat, b.holder.position.z + cs * fwd - sn * lat];
+        if (prev) most[s] = Math.max(most[s] ?? 0, Math.hypot(at[0] - prev[0], at[1] - prev[1]));
+        prev = at;
+      }
+    };
+    run("idle", 30);
+    cast.onEvent({ t: "hit", by: "a", on: "b", move });
+    run("hitstun", 16); run("knockdown", 40); run("getup", 12); run("idle", 20);
+    for (const s of ["knockdown", "getup", "idle"]) assert.ok(most[s] <= 0.08, `${move} ${s}: hips moved ${most[s].toFixed(3)} m in one frame`);
+    cast.dispose();
+  }
+});
+
+test("a wall bounce comes ticks after the hit: the splat starts from its own beginning (docs/42 §6)", () => {
+  const { cast } = mk(), b = () => cast.actors.get("b");
+  cast.onEvent({ t: "hit", by: "a", on: "b", move: "H" });
+  step(cast, state({}, { state: "hitstun" }), 12);
+  cast.onEvent({ t: "wall", by: "a", on: "b" });
+  step(cast, state({}, { state: "hitstun" }), 1);
+  assert.equal(cast.diag().b.clip, "WALL_Splat");
+  assert.ok(b().cur.time < 0.035, `starts at ${b().cur.time}`);
+  step(cast, state({}, { state: "hitstun" }), 6);
+  assert.ok(b().cur.time > 0.08 && b().cur.time < 0.15, `then runs: ${b().cur.time}`);
+});
+
+/** Weights of every flinch action of a body that still counts. */
+const flinching = (a) => Object.entries(a.acts).filter(([n, x]) => n.startsWith("FT_Hit") && x.getEffectiveWeight() > 0).map(([n]) => n);
+
+test("poses come from the newest state: a launch in hit-stop goes straight to the launched clip, though the drawn body is still on the floor", () => {
+  const { cast } = mk();
+  step(cast, state(), 5);
+  cast.onEvent({ t: "hit", by: "a", on: "b", move: "UP" });
+  const newest = state({}, { state: "hitstun", y: 0.001 });
+  step(cast, newest, 4, { newest, animDt: 0 });
+  step(cast, state({}, { state: "hitstun", y: 0 }), 1, { newest, animDt: 0 });
+  assert.equal(cast.diag().b.clip, "FT_Launched");
+  assert.deepEqual(flinching(cast.actors.get("b")), []);
+  assert.equal(cast.actors.get("b").holder.position.y, 0, "drawn where the drawn state has it");
+});
+
+test("poses come from the newest state: a hit right after landing gives the standing flinch, though the drawn body is still coming down", () => {
+  const { cast } = mk(), b = (s, y) => state({}, { state: s, y });
+  step(cast, b("air", 0.5), 3);
+  step(cast, b("land", 0.3), 1, { newest: b("land", 0) });
+  cast.onEvent({ t: "hit", by: "a", on: "b", move: "H" });
+  step(cast, b("hitstun", 0.3), 1, { newest: b("hitstun", 0) });
+  assert.equal(cast.diag().b.clip, "FT_Hit_Head_Big_F");
+  assert.equal(cast.actors.get("b").holder.position.y, 0.3);
+});
+
+test("poses come from the newest state: the step clip starts in the first frame after the walk arrives", () => {
+  const { cast } = mk();
+  step(cast, state(), 10);
+  step(cast, state({ state: "walk" }), 1, { newest: state({ state: "walk", x: -1 + 1.4 / 30 }) });
+  assert.equal(cast.diag().a.clip, "FT_Step_Fwd");
+  assert.equal(cast.actors.get("a").holder.position.x, -1);
 });

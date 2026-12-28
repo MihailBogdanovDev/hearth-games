@@ -507,5 +507,49 @@
   "dur": 0.033,
   "loop": false,
   "root": "inplace"
+ },
+ "SNP_Tail_Whip": {
+  "dur": 0.9,
+  "loop": false,
+  "root": "inplace",
+  "impact": 8
+ },
+ "SNP_Dive": {
+  "dur": 1.133,
+  "loop": false,
+  "root": "inplace",
+  "impact": 12
+ },
+ "SNP_Roll_A": {
+  "dur": 0.733,
+  "loop": false,
+  "root": "inplace"
+ },
+ "SNP_Roll_B": {
+  "dur": 0.667,
+  "loop": false,
+  "root": "inplace"
+ },
+ "SNP_Chomp": {
+  "dur": 0.833,
+  "loop": false,
+  "root": "inplace",
+  "impact": 5
+ },
+ "SNP_Jaws": {
+  "dur": 1,
+  "loop": false,
+  "root": "inplace",
+  "impact": 6
+ },
+ "SNP_Spin_A": {
+  "dur": 2.5,
+  "loop": false,
+  "root": "inplace"
+ },
+ "SNP_Spin_B": {
+  "dur": 2.5,
+  "loop": false,
+  "root": "inplace"
  }
 }

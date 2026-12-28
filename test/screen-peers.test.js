@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { Peers, validId, MAX_PEERS } from "../platform/client/screen/peers.js";
+import { Peers, validId, shouldSkip, MAX_PEERS, MAX_BUFFERED } from "../platform/client/screen/peers.js";
 import { createHostRtc } from "../platform/client/screen/conn.js";
 import { MSG } from "../shared/protocol.js";
 
@@ -30,6 +30,15 @@ test("Peers: cap of 16, replace closes the old one, remove only forgets the peer
 test("validId matches the server's cid rule", () => {
   assert.ok(validId("abc-123"));
   for (const bad of ["", "a".repeat(65), "a b", "a/b", 1, null, undefined]) assert.equal(validId(bad), false);
+});
+
+test("shouldSkip: only a state frame over the 256 KiB cap is dropped", () => {
+  assert.equal(MAX_BUFFERED, 256 * 1024);
+  assert.equal(shouldSkip(MSG, { ev: MSG.STATE }, MAX_BUFFERED + 1), true);
+  assert.equal(shouldSkip(MSG, { ev: MSG.STATE }, MAX_BUFFERED), false);
+  assert.equal(shouldSkip(MSG, { ev: MSG.STATE }, undefined), false);
+  assert.equal(shouldSkip(MSG, { ev: "lobby" }, 1e9), false);
+  assert.equal(shouldSkip(MSG, null, 1e9), false);
 });
 
 class FakeChannel {
@@ -85,6 +94,11 @@ test("conn: offer -> answer, ICE both ways, channel open/message/close map to rt
   assert.equal(out.length, n, "unparseable frames are dropped");
   fire(MSG.RTC_OUT, { cid: "ph1", frame: { ev: "state", data: 1 } });
   assert.deepEqual(ch.sent, [{ ev: "state", data: 1 }]);
+  ch.bufferedAmount = MAX_BUFFERED + 1; // slow link: state frames are dropped, everything else still goes
+  fire(MSG.RTC_OUT, { cid: "ph1", frame: { ev: MSG.STATE, data: 2 } });
+  fire(MSG.RTC_OUT, { cid: "ph1", frame: { ev: "lobby", data: 3 } });
+  assert.deepEqual(ch.sent.slice(1), [{ ev: "lobby", data: 3 }]);
+  ch.bufferedAmount = 0;
 
   ch.drop();
   assert.deepEqual(out.at(-1), { ev: MSG.RTC_DOWN, d: { cid: "ph1" } });

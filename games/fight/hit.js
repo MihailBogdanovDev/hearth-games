@@ -2,9 +2,9 @@
 // Bonk Brawl hit resolution (docs/34 §5.2): boxes, hits, blocks, grabs, techs, counters, combo limits, guard.
 // Pure w.r.t. time: resolve() returns events that carry `hitstop` ticks; the server freezes the sim (ruling R3).
 
-import { MOVES } from "./moves.js";
+import { movesOf } from "./moves.js";
 import { CAST } from "./cast.js";
-import { hurt, blockHit, actionable, STAGE_HALF, PUSH_W } from "./fighter.js";
+import { hurt, blockHit, startPush, actionable, BLOCK_CURVE, STAGE_HALF, PUSH_W } from "./fighter.js";
 
 export const SCALE = [1, 1, 0.8]; // then -0.1 per hit, floor 0.3
 export const JUGGLE_MAX = 3;
@@ -34,15 +34,17 @@ const sgn = (/** @type {number} */ v, /** @type {number} */ d = 1) => Math.sign(
 /** @param {Fighter} f @returns {boolean} the fighter's current move is in its active window */
 function isActive(f) {
   if ((f.state !== "attack" && f.state !== "ult") || !f.move) return false;
-  const m = MOVES[f.move];
+  const m = movesOf(f.char)[f.move];
   return f.mt >= m.startup && f.mt < m.startup + m.active;
 }
 
 /** Strike box in front of the pushbox edge; null unless a striking move is active (stances and projectile casts have none).
  * @param {Fighter} f @returns {Box|null} */
 export function hitbox(f) {
-  if (!isActive(f) || f.move === "SIG_COUNTER" || f.move === "SIG_PROJ") return null;
-  const reach = MOVES[/** @type {MoveId} */ (f.move)].reach * CAST[f.char].reach;
+  if (!isActive(f)) return null;
+  const m = movesOf(f.char)[/** @type {MoveId} */ (f.move)];
+  if (m.stance || m.proj) return null;
+  const reach = m.reach * CAST[f.char].reach;
   const edge = f.x + f.facing * PUSH_W / 2, far = edge + f.facing * reach;
   return { x0: Math.min(edge, far), x1: Math.max(edge, far), y0: f.y, y1: f.y + BODY_H };
 }
@@ -71,14 +73,14 @@ export function regenGuard(f, dt) { if (!f.block) f.guard = Math.min(GUARD_MAX, 
 function isBlocking(d) { return d.block && d.y <= 0 && (d.state === "idle" || d.state === "walk" || d.state === "blockstun"); }
 
 /** @param {Fighter} att @param {Fighter} def @param {MoveId} id @param {HitEvent["type"]} type @param {number} dmg @param {number} scaled @returns {HitEvent} */
-const ev = (att, def, id, type, dmg, scaled) => ({ type, by: att.id, on: def.id, move: id, dmg, scaled, hitstop: MOVES[id].hitstop });
+const ev = (att, def, id, type, dmg, scaled) => ({ type, by: att.id, on: def.id, move: id, dmg, scaled, hitstop: movesOf(att.char)[id].hitstop });
 
 /** Land move `id` of `att` on `def`: block (guard, chip, pushback, crush) or hit (scaling, stun, launch, juggle, wall).
  * Shared by strikes, grabs and projectiles. @param {Fighter} att @param {Fighter} def @param {MoveId} id @param {number} _tick
  * @param {{ pushback?: boolean, connect?: boolean, dir?: 1|-1 }} [o] projectiles pass { pushback: false, connect: false, dir }
  * @returns {HitEvent[]} */
 export function applyHit(att, def, id, _tick, o = {}) {
-  const m = MOVES[id], dir = o.dir ?? /** @type {1|-1} */ (sgn(def.x - att.x, att.facing)), grab = m.kind === "grab" || !!m.unblockable;
+  const m = movesOf(att.char)[id], dir = o.dir ?? /** @type {1|-1} */ (sgn(def.x - att.x, att.facing)), grab = m.kind === "grab" || !!m.unblockable;
   /** @type {HitEvent[]} */
   const out = [];
   if (o.connect !== false) att.connected = true;
@@ -87,7 +89,7 @@ export function applyHit(att, def, id, _tick, o = {}) {
     applyDamage(def, chip);
     def.guard = Math.max(0, def.guard - m.guard);
     blockHit(def, m.blockstun);
-    if (o.pushback !== false) att.x = Math.max(-STAGE_HALF, Math.min(STAGE_HALF, att.x - dir * PUSHBACK));
+    if (o.pushback !== false) startPush(att, -dir * PUSHBACK, undefined, BLOCK_CURVE);
     out.push({ ...ev(att, def, id, "block", chip, chip), raw: m.dmg });
     if (id === "ULT") { // R41: guard to 0 and a crush, but only the short stun that leaves the attacker -20 (not the 30 t crush)
       const left = m.startup + m.active + (typeof m.recovery === "number" ? m.recovery : 0) - att.mt; // ticks until the attacker is free
@@ -100,31 +102,29 @@ export function applyHit(att, def, id, _tick, o = {}) {
   const kd = !!m.knockdown, launch = !!m.launch || (juggling && !kd);
   applyDamage(def, scaled);
   let stun = typeof m.hitstun === "number" ? m.hitstun - Math.max(0, def.combo - (DECAY_FROM - 2)) : 0;
-  const r = hurt(def, { stun, knockback: m.knockback ?? 0, launch, knockdown: kd, dir });
+  hurt(def, { stun, knockback: m.knockback ?? 0, launch, knockdown: kd, dir, by: { id: att.id, move: id } });
   def.combo++;
   if (juggling && ++def.juggle >= JUGGLE_MAX) def.invuln = 999; // capped: untouchable until they land
   out.push(ev(att, def, id, grab ? "grab" : "hit", m.dmg, scaled));
   if (launch) out.push(ev(att, def, id, "launch", 0, 0));
   if (kd) out.push(ev(att, def, id, "knockdown", 0, 0));
-  if (r.wall && !def.wallUsed && def.state === "hitstun" && def.y <= 0) {
-    def.wallUsed = true; def.stun += WALL_BOUNCE_STUN; out.push(ev(att, def, id, "wall", 0, 0));
-  }
   return out;
 }
 
-/** Whether `att`'s active move may act this tick: once per instance (move + start tick); SIG_SPIN pulses.
+/** Whether `att`'s active move may act this tick: once per instance (move + start tick); a move with `hits` pulses.
  * @param {Fighter} att */
 function ready(att) {
-  const id = /** @type {MoveId} */ (att.move), m = MOVES[id], key = `${id}#${att.moveSeq}`;
+  const id = /** @type {MoveId} */ (att.move), m = movesOf(att.char)[id], key = `${id}#${att.moveSeq}`;
   let rec = insts.get(att);
   if (!rec || rec.key !== key) { rec = { key, hits: 0 }; insts.set(att, rec); }
   return { rec, ok: m.hits ? rec.hits < m.hits && (att.mt - m.startup) % (m.every ?? 1) === 0 : rec.hits < 1 };
 }
 
-/** Grab outcome on a target: "grab" | "tech" | null. @param {Fighter} def @param {boolean} cmd */
+/** Grab outcome on a target: "grab" | "tech" | null. `cmd`: a special that cannot be blocked, not the normal grab. @param {Fighter} def @param {boolean} cmd */
 function grabKind(def, cmd) {
   // a strike active on this tick beats the grab; stances/casts (no hitbox) don't. Two grabs on the same tick both whiff.
   if (def.y > 0 || (isActive(def) && hitbox(def))) return null;
+  if (cmd && def.grabSafe > 0) return null; // just out of a hitstun (fighter.js GRAB_SAFE)
   const inMove = (def.state === "attack" || def.state === "ult");
   if (isBlocking(def) || def.state === "blockstun" || def.state === "crushed" || inMove) return "grab";
   if (def.state === "idle" || def.state === "walk") return cmd ? "grab" : "tech";
@@ -135,11 +135,11 @@ function grabKind(def, cmd) {
 function candidate(att, def, _tick) {
   const hb = hitbox(att);
   if (!hb || !hurtable(def) || !overlaps(hb, hurtbox(def))) return null;
-  const id = /** @type {MoveId} */ (att.move), m = MOVES[id];
+  const id = /** @type {MoveId} */ (att.move), m = movesOf(att.char)[id];
   const r = ready(att);
   if (!r.ok) return null;
   if (m.kind === "grab" || m.unblockable) { const k = grabKind(def, id !== "GRAB"); return k ? { id, kind: k, rec: r.rec } : null; }
-  if (def.move === "SIG_COUNTER" && isActive(def)) return { id, kind: "counter", rec: r.rec };
+  if (isActive(def) && movesOf(def.char)[/** @type {MoveId} */ (def.move)].stance) return { id, kind: "counter", rec: r.rec };
   return { id, kind: "strike", rec: r.rec };
 }
 
@@ -149,15 +149,15 @@ function land(att, def, c, tick) {
   const { id } = c, dir = /** @type {1|-1} */ (sgn(def.x - att.x, att.facing));
   if (c.kind === "counter") {
     applyDamage(att, 120); hurt(att, { knockdown: true, dir: /** @type {1|-1} */ (-dir) }); def.connected = true;
-    return [ev(def, att, "SIG_COUNTER", "counter", 120, 120)];
+    return [ev(def, att, /** @type {MoveId} */ (def.move), "counter", 120, 120)];
   }
   if (c.kind === "tech") { // push TECH_PUSH apart in total; whatever a wall eats goes to the other side
     const lim = (/** @type {number} */ v) => Math.max(-STAGE_HALF, Math.min(STAGE_HALF, v));
-    const gap0 = Math.abs(def.x - att.x);
-    att.x = lim(att.x - dir * TECH_PUSH / 2); def.x = lim(def.x + dir * TECH_PUSH / 2);
-    const short = gap0 + TECH_PUSH - Math.abs(def.x - att.x);
-    if (short > EPS) { if (Math.abs(def.x) >= STAGE_HALF) att.x = lim(att.x - dir * short); else def.x = lim(def.x + dir * short); }
+    let ax = lim(att.x - dir * TECH_PUSH / 2), dx = lim(def.x + dir * TECH_PUSH / 2);
+    const short = Math.abs(def.x - att.x) + TECH_PUSH - Math.abs(dx - ax);
+    if (short > EPS) { if (Math.abs(dx) >= STAGE_HALF) ax = lim(ax - dir * short); else dx = lim(dx + dir * short); }
     blockHit(att, TECH_STUN); att.state = "tech"; blockHit(def, TECH_STUN); def.state = "tech";
+    startPush(att, ax - att.x); startPush(def, dx - def.x);
     return [ev(att, def, id, "tech", 0, 0)];
   }
   return applyHit(att, def, id, tick);
@@ -169,14 +169,35 @@ export function resolve(a, b, tick) {
   const ca = candidate(a, b, tick), cb = candidate(b, a, tick);
   /** @type {HitEvent[]} */
   const out = [];
+  collide(a, b, ca, cb, tick, out);
+  out.push(...wallBounces(a, b));
+  return out;
+}
+
+/** Wall bounce, on the tick the glide gets there: once per combo, +stun for a standing body (no hit-stop of its own, the hit had one).
+ * Also for a KO'd body, so the server calls it between rounds too. @param {Fighter} a @param {Fighter} b @returns {HitEvent[]} */
+export function wallBounces(a, b) {
+  /** @type {HitEvent[]} */
+  const out = [];
+  for (const f of [a, b]) {
+    const by = f.push?.by;
+    if (!by || !f.atWall || f.wallUsed || (f.state !== "hitstun" && f.state !== "ko") || f.y > 0) continue;
+    f.wallUsed = true;
+    if (f.state === "hitstun") f.stun += WALL_BOUNCE_STUN;
+    out.push({ type: "wall", by: by.id, on: f.id, move: by.move, dmg: 0, scaled: 0, hitstop: 0 });
+  }
+  return out;
+}
+
+/** @param {Fighter} a @param {Fighter} b @param {ReturnType<typeof candidate>} ca @param {ReturnType<typeof candidate>} cb @param {number} tick @param {HitEvent[]} out */
+function collide(a, b, ca, cb, tick, out) {
   if (ca && cb && ca.kind === "strike" && cb.kind === "strike") {
-    const sa = MOVES[ca.id].startup, sb = MOVES[cb.id].startup;
+    const sa = movesOf(a.char)[ca.id].startup, sb = movesOf(b.char)[cb.id].startup;
     if (sa === sb) { out.push(...land(a, b, ca, tick), ...land(b, a, cb, tick), ev(a, b, ca.id, "trade", 0, 0)); }
     else if (sa < sb) out.push(...land(a, b, ca, tick));
     else out.push(...land(b, a, cb, tick));
-    return out;
+    return;
   }
   if (ca) out.push(...land(a, b, ca, tick));
   if (cb) out.push(...land(b, a, cb, tick));
-  return out;
 }

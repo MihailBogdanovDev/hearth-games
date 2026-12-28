@@ -1,7 +1,9 @@
 // The controller's client transport (docs/28 §Transport seam): LAN wraps Socket.IO, hosted speaks relay frames.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTransport, codeFromPath, isLanPage } from "../platform/client/controller/transport.js";
+import { readFileSync } from "node:fs";
+import { RoomCore, BUDGET_REASON } from "../relay/src/core.js";
+import { createTransport, codeFromPath, isLanPage, WATCH_RETRY, WATCH_TRIES, WATCH_GAVE_UP, WATCH_RETRYING } from "../platform/client/controller/transport.js";
 
 class FakeWS {
   static all = [];
@@ -12,7 +14,7 @@ class FakeWS {
   // test drivers
   open() { (this.l.open || []).forEach((f) => f({})); }
   msg(o) { (this.l.message || []).forEach((f) => f({ data: JSON.stringify(o) })); }
-  drop() { (this.l.close || []).forEach((f) => f({})); }
+  drop(code) { (this.l.close || []).forEach((f) => f({ code })); }
 }
 
 /** a manual clock so backoff is observable */
@@ -173,6 +175,82 @@ test("hosted: a refused first dial for a room that ended (410 Gone) says so, onc
   assert.equal(c.q.length, 0);
 });
 
+test("hosted: a seated phone whose room has ended hears it (410 on the redial) and stops", async () => {
+  FakeWS.all = [];
+  const c = clock();
+  let status = 200;
+  const t = createTransport({ location: loc("/abcd"), WebSocketImpl: FakeWS, fetchFn: async () => ({ status }), ...c });
+  const errs = [];
+  t.on("join-err", (e) => errs.push(e));
+  FakeWS.all[0].open();
+  FakeWS.all[0].drop();
+  c.fireNext(); // the backoff: redial
+  FakeWS.all[1].drop(); // refused, the room is still there: a plain blip
+  await new Promise((r) => setImmediate(r));
+  assert.equal(errs.length, 0);
+  status = 410;
+  for (let i = 0; i < 6; i++) { c.fireNext(); FakeWS.all.at(-1).drop(); await new Promise((r) => setImmediate(r)); if (errs.some((e) => e.ended)) break; }
+  // it had first said it cannot reach the room; then it learns why
+  assert.deepEqual(errs.at(-1), { reason: "This room has ended. Scan the new code on the big screen.", ended: true });
+  assert.equal(c.q.length, 0, "no more redials");
+});
+
+test("hosted: an ended room is heard on the first refused redial", async () => {
+  FakeWS.all = [];
+  const c = clock();
+  const t = createTransport({ location: loc("/abcd"), WebSocketImpl: FakeWS, fetchFn: async () => ({ status: 410 }), ...c });
+  const errs = [];
+  t.on("join-err", (e) => errs.push(e));
+  FakeWS.all[0].open();
+  FakeWS.all[0].drop();
+  c.fireNext();
+  FakeWS.all[1].drop();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(errs.length, 1);
+  assert.equal(errs[0].ended, true);
+});
+
+/** A seated phone on /abcd whose redials are refused, the room lookup answering `status()`. */
+function refused(status, opts = {}) {
+  FakeWS.all = [];
+  const c = clock(), errs = [];
+  const t = createTransport({ location: loc("/abcd"), WebSocketImpl: FakeWS, fetchFn: async () => { const s = status(); if (!s) throw new Error("offline"); return { status: s }; }, ...c, ...opts });
+  t.on("join-err", (e) => errs.push(e));
+  FakeWS.all[0].open();
+  FakeWS.all[0].drop();
+  /** the next backoff, and that dial refused */
+  const redial = async () => { c.fireNext(); FakeWS.all.at(-1).drop(); await new Promise((r) => setImmediate(r)); };
+  return { t, c, errs, redial };
+}
+
+test("hosted: a room past its tombstone (404 after we were in it) has ended too", async () => {
+  const { c, errs, redial } = refused(() => 404);
+  await redial();
+  assert.deepEqual(errs, [{ reason: "This room has ended. Scan the new code on the big screen.", ended: true }]);
+  assert.equal(c.q.length, 0, "no more redials, no more wrong-code counts");
+});
+
+test("hosted: a 429, a 500 or no network keeps trying", async () => {
+  for (const status of [429, 500, 0]) {
+    const { c, errs, redial } = refused(() => status);
+    for (let i = 0; i < 12; i++) await redial();
+    assert.ok(!errs.some((e) => e.ended), String(status));
+    assert.equal(c.q.length, 1, `${status}: a redial is waiting`);
+  }
+});
+
+test("hosted: after a room ended, the same code dials again and gets an answer", async () => {
+  const { t, errs, redial } = refused(() => 410);
+  await redial();
+  const dials = FakeWS.all.length;
+  assert.equal(t.setCode("ABCD"), true);
+  assert.equal(FakeWS.all.length, dials + 1);
+  FakeWS.all.at(-1).drop();
+  await new Promise((r) => setImmediate(r));
+  assert.match(errs.at(-1).reason, /room has ended/);
+  assert.equal(errs.length, 2);
+});
+
 test("hosted without a path code: nothing dials until setCode", () => {
   const { t, ws } = hosted("/");
   assert.equal(FakeWS.all.length, 0);
@@ -235,6 +313,7 @@ function directPhone() {
   return { t, c, ws, events, pc: () => FakeRTC.all.at(-1) };
 }
 const timers = (c, ms) => c.q.filter((x) => x.ms === ms);
+const failTry = (c) => c.q.splice(c.q.indexOf(timers(c, 5000)[0]), 1)[0].fn(); // 5 s pass with no channel
 
 test("direct: after JOIN an offer goes out over {t:sig} and the channel is named hearth, ordered, STUN configured", async () => {
   const { t, ws, pc } = directPhone();
@@ -331,7 +410,9 @@ test("direct: channel closes -> back on the relay at once, connect fires, then i
   assert.deepEqual(events, ["connect"]);
   t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
   assert.equal(ws().sent.at(-1).frame.ev, "join", "the re-JOIN goes over the relay");
-  assert.equal(timers(c, 30000).length, 1);
+  await flush();
+  assert.equal(FakeRTC.all.length, 2, "the next try starts at once");
+  assert.equal(timers(c, 30000).length, 0);
 });
 
 test("direct: ICE failing after the channel opened also falls back", async () => {
@@ -353,4 +434,682 @@ test("direct: LAN pages and browsers without WebRTC never try", async () => {
   await flush();
   assert.equal(FakeRTC.all.length, 0);
   assert.equal(t.kind, "relayed");
+});
+
+// ---- phone mode after a host page reload (docs/38): the clock never advances for a new offer ----
+/** a phone whose page re-JOINs on every "connect", like the real one */
+async function joinedPhone() {
+  const p = directPhone();
+  const join = () => p.t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  p.t.on("connect", join);
+  join();
+  await flush();
+  return p;
+}
+const offers = (ws) => ws().sent.filter((m) => m.t === "sig" && m.data.sdp).length;
+const sentSince = (ws, n) => ws().sent.slice(n).map((m) => m.frame?.ev || m.t);
+const hostOffline = (ws) => ws().msg({ t: "error", reason: "host offline" });
+const relayHello = (ws) => ws().msg({ t: "relay", frame: { ev: "relay-hello" } });
+
+test("phone: relay-hello after host offline starts a direct try at once, even after 5 failed tries", async () => {
+  const { c, ws } = await joinedPhone();
+  failTry(c);
+  for (let i = 2; i <= 5; i++) {
+    c.q.splice(c.q.indexOf(timers(c, 30000)[0]), 1)[0].fn();
+    await flush();
+    failTry(c);
+  }
+  assert.equal(offers(ws), 5);
+  hostOffline(ws);
+  const n = ws().sent.length;
+  relayHello(ws);
+  await flush();
+  assert.equal(offers(ws), 6, "exactly one new offer");
+  assert.deepEqual(sentSince(ws, n), ["join", "sig"], "the re-JOIN goes out first");
+});
+
+test("phone: relay-hello drops a half-open peer and the waiting retry, with a page that doesn't re-JOIN", async () => {
+  const { t, c, ws, pc } = directPhone();
+  t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  await flush();
+  const half = pc();
+  hostOffline(ws);
+  relayHello(ws);
+  await flush();
+  assert.equal(half.closed, true);
+  assert.equal(offers(ws), 2);
+  assert.equal(timers(c, 5000).length, 1);
+  failTry(c);
+  assert.equal(timers(c, 30000).length, 1);
+  hostOffline(ws);
+  relayHello(ws);
+  await flush();
+  assert.equal(offers(ws), 3);
+  assert.equal(timers(c, 30000).length, 0);
+});
+
+test("phone: channel closes before relay-hello: nothing while the host is offline, then one try", async () => {
+  const { c, ws, pc } = await joinedPhone();
+  pc().channel.open();
+  hostOffline(ws);
+  pc().channel.drop();
+  await flush();
+  assert.equal(offers(ws), 1);
+  assert.equal(timers(c, 30000).length, 0);
+  relayHello(ws);
+  await flush();
+  assert.equal(offers(ws), 2);
+});
+
+test("phone: a retry timer that fires while the host is offline starts nothing", async () => {
+  const { c, ws } = await joinedPhone();
+  failTry(c);
+  hostOffline(ws);
+  c.q.splice(c.q.indexOf(timers(c, 30000)[0]), 1)[0].fn();
+  await flush();
+  assert.equal(offers(ws), 1);
+});
+
+test("phone: channel closes after relay-hello: a direct try starts at once", async () => {
+  const { t, ws, pc } = await joinedPhone();
+  pc().channel.open();
+  hostOffline(ws);
+  relayHello(ws);
+  await flush();
+  const n = ws().sent.length;
+  pc().channel.drop();
+  await flush();
+  assert.equal(t.kind, "relayed");
+  assert.equal(offers(ws), 2);
+  assert.deepEqual(sentSince(ws, n), ["join", "sig"]);
+});
+
+test("phone: an open channel is left alone on relay-hello", async () => {
+  const { t, ws, pc } = await joinedPhone();
+  pc().channel.open();
+  const first = pc();
+  hostOffline(ws);
+  relayHello(ws);
+  await flush();
+  assert.equal(first.closed, false);
+  assert.equal(t.kind, "direct");
+  assert.equal(FakeRTC.all.length, 1);
+});
+
+test("phone: a channel that keeps dropping stops after 5 tries", async () => {
+  const { c, ws, pc } = await joinedPhone();
+  for (let i = 1; i <= 5; i++) {
+    assert.equal(offers(ws), i);
+    pc().channel.open();
+    pc().channel.drop();
+    await flush();
+  }
+  assert.equal(offers(ws), 5);
+  assert.equal(timers(c, 30000).length, 0);
+});
+
+test("phone: past the daily allowance, a host reload still ends in a new offer (real RoomCore)", async () => {
+  const { t, ws, pc } = directPhone();
+  const room = new RoomCore({ code: "ABCD", secret: "s", budget: 1 });
+  const got = [], heard = [];
+  const host = (f) => heard.push(f);
+  room.hostOpen(host);
+  room.phoneOpen("p1", "1.2.3.4", (f) => { got.push(f); ws().msg(f); });
+  ws().send = (s) => { const m = JSON.parse(s); ws().sent.push(m); room.fromPhone("p1", m); };
+  const join = () => t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  t.on("connect", join);
+  join(); // spends the whole allowance
+  await flush();
+  pc().channel.open(); // the re-JOIN rides the channel
+  t.emit("input", { dx: 1, dy: 0 });
+  room.hostClose();
+  room.hostOpen(host);
+  pc().channel.drop(); // the old page's channel dies; its re-JOIN over the relay is refused
+  await flush();
+  assert.ok(got.some((f) => f.reason === BUDGET_REASON));
+  const n = heard.filter((f) => f.t === "sig").length;
+  room.fromHost({ t: "relay", to: "p1", frame: { ev: "relay-hello" } }); // what the reloaded host sends
+  await flush();
+  assert.equal(heard.filter((f) => f.t === "sig").length, n + 1);
+});
+
+test("phone: another error between host offline and relay-hello does not cancel the hello", async () => {
+  const { c, ws } = await joinedPhone();
+  failTry(c);
+  hostOffline(ws);
+  ws().msg({ t: "error", reason: BUDGET_REASON });
+  relayHello(ws);
+  await flush();
+  assert.equal(offers(ws), 2);
+});
+
+test("phone: relay-hello before any join sends no offer; the later join does", async () => {
+  const { t, ws } = directPhone();
+  hostOffline(ws);
+  relayHello(ws);
+  await flush();
+  assert.equal(offers(ws), 0);
+  t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  await flush();
+  assert.equal(offers(ws), 1);
+});
+
+// ---- watch mode (docs/35 §2): a remote viewer; the socket only signals, every frame rides the data channel ----
+function watcher(code = "abcdef") {
+  FakeWS.all = []; FakeRTC.all = [];
+  const c = clock();
+  const t = createTransport({ location: loc("/watch"), watch: true, code, WebSocketImpl: FakeWS, RTCPeerConnectionImpl: FakeRTC, ...c });
+  const events = [];
+  for (const ev of ["connect", "disconnect", "direct-wait", "join-err"]) t.on(ev, (d) => events.push(ev + (d === undefined ? "" : ":" + JSON.stringify(d))));
+  const ws = () => FakeWS.all.at(-1);
+  return { t, c, ws, events, pc: () => FakeRTC.all.at(-1) };
+}
+
+test("watch: dials the given code, not the /watch path; no code means no dial until setCode", () => {
+  const { ws } = watcher("abcdef");
+  assert.match(ws().url, /\/ws\/ABCDEF\?role=phone$/);
+  const w = watcher(null);
+  assert.equal(FakeWS.all.length, 0);
+  assert.equal(w.t.setCode("ABCDEF"), true);
+  assert.equal(FakeWS.all.length, 1);
+  assert.match(w.ws().url, /\/ws\/ABCDEF\?role=phone$/);
+});
+
+test("watch: offers as soon as the socket opens, no connect until the channel opens", async () => {
+  const { t, ws, events, pc } = watcher();
+  ws().open();
+  await flush();
+  assert.deepEqual(ws().sent, [{ t: "sig", data: { sdp: { type: "offer", sdp: "v=0 offer" } } }]);
+  assert.deepEqual(events, []);
+  assert.equal(t.connected, false);
+  pc().channel.open();
+  assert.deepEqual(events, ["connect"]);
+  assert.equal(t.kind, "direct");
+  assert.equal(t.connected, true);
+});
+
+test("watch: never sends a relay frame", async () => {
+  const { t, ws, pc } = watcher();
+  ws().open();
+  await flush();
+  t.emit("hello", { watch: true, code: "ABCDEF" });
+  assert.ok(!ws().sent.some((m) => m.t === "relay"));
+  assert.equal(pc().channel.sent.length, 0);
+  pc().channel.open();
+  t.emit("hello", { watch: true, code: "ABCDEF" });
+  assert.deepEqual(pc().channel.sent, [{ ev: "hello", data: { watch: true, code: "ABCDEF" } }]);
+  assert.ok(!ws().sent.some((m) => m.t === "relay"));
+});
+
+test("watch: a try with no channel in 5 s fires direct-wait and retries after 3 s; 20 failures give join-err WATCH_GAVE_UP and stop", async () => {
+  const { c, ws, events } = watcher();
+  assert.equal(WATCH_RETRY, 3000); assert.equal(WATCH_TRIES, 20);
+  assert.match(WATCH_RETRYING, /Retrying…$/);
+  ws().open();
+  await flush();
+  for (let i = 1; i <= WATCH_TRIES; i++) {
+    assert.equal(FakeRTC.all.length, i);
+    failTry(c);
+    if (i < WATCH_TRIES) {
+      assert.equal(timers(c, 3000).length, 1);
+      c.q.splice(c.q.indexOf(timers(c, 3000)[0]), 1)[0].fn();
+      await flush();
+    }
+  }
+  assert.equal(events.filter((e) => e === "direct-wait").length, WATCH_TRIES);
+  assert.deepEqual(events.filter((e) => e.startsWith("join-err")), ["join-err:" + JSON.stringify({ reason: WATCH_GAVE_UP })]);
+  assert.equal(timers(c, 3000).length, 0);
+  assert.equal(FakeRTC.all.length, WATCH_TRIES, "no further offers");
+  assert.ok(!events.includes("connect"));
+  // given up = stopped: socket closed, no redial, later relay errors say nothing
+  const sock = ws();
+  assert.equal(sock.closed, true);
+  assert.equal(c.q.length, 0, "no timers left");
+  sock.drop();
+  assert.equal(c.q.length, 0, "no redial");
+  sock.msg({ t: "error", reason: "host offline" });
+  assert.equal(events.filter((e) => e.startsWith("join-err")).length, 1);
+});
+
+test("watch: an open channel that drops fires disconnect + direct-wait, then reconnects after 3 s; the try count resets after a success", async () => {
+  const { t, c, ws, events, pc } = watcher();
+  ws().open();
+  await flush();
+  for (let i = 0; i < WATCH_TRIES - 1; i++) { // 19 failures in a row
+    failTry(c);
+    c.q.splice(c.q.indexOf(timers(c, 3000)[0]), 1)[0].fn();
+    await flush();
+  }
+  pc().channel.open();
+  events.length = 0;
+  pc().channel.drop();
+  assert.deepEqual(events, ["disconnect", "direct-wait"]);
+  assert.equal(t.connected, false);
+  assert.equal(timers(c, 3000).length, 1);
+  c.q.splice(c.q.indexOf(timers(c, 3000)[0]), 1)[0].fn();
+  await flush();
+  assert.equal(FakeRTC.all.length, WATCH_TRIES + 1);
+  failTry(c); // would be the 21st failure without the reset
+  assert.ok(!events.some((e) => e.startsWith("join-err")));
+  assert.equal(timers(c, 3000).length, 1);
+});
+
+test("watch: the drop of an open channel is not a failed try; 20 failed tries after it give up", async () => {
+  const { c, ws, events, pc } = watcher();
+  ws().open();
+  await flush();
+  pc().channel.open();
+  pc().channel.drop();
+  for (let i = 1; i <= WATCH_TRIES; i++) {
+    if (i > 1 || timers(c, 3000).length) { c.q.splice(c.q.indexOf(timers(c, 3000)[0]), 1)[0].fn(); await flush(); }
+    assert.ok(!events.some((e) => e.startsWith("join-err")), "no give-up before try " + i + " fails");
+    failTry(c);
+  }
+  assert.equal(events.filter((e) => e.startsWith("join-err")).length, 1);
+});
+
+test("watch: host offline counts no tries and starts no offers; relay-hello restarts at once", async () => {
+  const { c, ws, events } = watcher();
+  ws().open();
+  await flush();
+  ws().msg({ t: "error", reason: "host offline" });
+  const n = FakeRTC.all.length;
+  for (let i = 0; i < WATCH_TRIES + 2; i++) { // what would have been 20+ cycles
+    while (c.q.length) c.q.shift().fn();
+    await flush();
+  }
+  assert.equal(FakeRTC.all.length, n, "no offers while the host is down");
+  assert.deepEqual(events, ['join-err:{"reason":"host offline"}'], "no direct-wait spam, no give-up");
+  ws().msg({ t: "relay", frame: { ev: "relay-hello" } });
+  await flush();
+  assert.equal(FakeRTC.all.length, n + 1);
+});
+
+test("watch: a code with spaces or lower case is trimmed and uppercased", () => {
+  const { ws } = watcher(" abcdef ");
+  assert.match(ws().url, /\/ws\/ABCDEF\?role=phone$/);
+});
+
+test("watch: relay-hello after host offline starts a fresh offer at once", async () => {
+  const { ws, events } = watcher();
+  ws().open();
+  await flush();
+  ws().msg({ t: "error", reason: "host offline" });
+  assert.deepEqual(events, ['join-err:{"reason":"host offline"}']);
+  const n = FakeRTC.all.length;
+  ws().msg({ t: "relay", frame: { ev: "relay-hello" } });
+  await flush();
+  assert.equal(FakeRTC.all.length, n + 1);
+  assert.equal(ws().sent.at(-1).data.sdp.type, "offer");
+  assert.ok(!events.includes("connect"));
+});
+
+test("watch: an open channel survives 'host offline' (frames keep flowing); relay-hello then leaves it alone", async () => {
+  const { t, ws, events, pc } = watcher();
+  ws().open();
+  await flush();
+  pc().channel.open();
+  const got = [];
+  t.on("state", (d) => got.push(d));
+  events.length = 0;
+  ws().msg({ t: "error", reason: "host offline" });
+  assert.ok(!events.includes("disconnect"), "no disconnect");
+  assert.equal(t.connected, true);
+  assert.equal(t.kind, "direct");
+  pc().channel.msg({ ev: "state", data: 1 });
+  t.emit("hello", { watch: true, code: "ABCDEF" });
+  assert.deepEqual(got, [1]);
+  assert.equal(pc().channel.sent.at(-1).ev, "hello");
+  const n = FakeRTC.all.length;
+  ws().msg({ t: "relay", frame: { ev: "relay-hello" } });
+  await flush();
+  assert.equal(FakeRTC.all.length, n, "no new offer: the open channel stays");
+  assert.equal(t.connected, true);
+  assert.ok(!events.includes("disconnect"));
+});
+
+test("watch: 'host offline' then the open channel closing on its own pauses tries until relay-hello", async () => {
+  const { c, ws, pc } = watcher();
+  ws().open();
+  await flush();
+  pc().channel.open();
+  ws().msg({ t: "error", reason: "host offline" });
+  pc().channel.drop();
+  const n = FakeRTC.all.length;
+  while (c.q.length) c.q.shift().fn();
+  await flush();
+  assert.equal(FakeRTC.all.length, n, "no tries while the host is down");
+  ws().msg({ t: "relay", frame: { ev: "relay-hello" } });
+  await flush();
+  assert.equal(FakeRTC.all.length, n + 1);
+});
+
+test("direct: a live channel with the relay down is not told the room cannot be reached; once it drops, it is", async () => {
+  const { t, ws, c, pc } = directPhone();
+  const errs = [];
+  t.on("join-err", (e) => errs.push(e.reason));
+  t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  await flush();
+  const ch = pc().channel;
+  ch.open();
+  ws().drop();
+  const redial = () => { const i = c.q.findIndex((x) => x.ms <= 5000); c.q.splice(i, 1)[0].fn(); ws().drop(); };
+  for (let i = 0; i < 10; i++) redial();
+  assert.deepEqual(errs, [], "the game is running");
+  ch.drop();
+  redial();
+  assert.deepEqual(errs, ["Can't reach the room - is the host still online?"]);
+});
+
+// ---- the room service's limits, on the phone (docs/39) ----
+const RESET = new Date(2026, 11, 26, 2, 0).getTime(); // 02:00 wherever the test runs
+const USED_UP = "Today's free online time is used up. It starts again at 02:00.";
+const FLOODED = "Too many messages from this phone - check your connection, then join again";
+const answered = (status, body) => async () => ({ status, json: async () => body });
+const settle = () => new Promise((r) => setImmediate(r));
+
+test("limits: a first join refused while the day is used up says so, not 'no room'", async () => {
+  for (const [body, expected] of [[{ reason: "allowance", resetAt: RESET }, USED_UP], [{ reason: "unavailable" }, "Can't reach the room - is the host still online?"]]) {
+    FakeWS.all = [];
+    const c = clock(), errs = [];
+    const t = createTransport({ location: loc("/abcd"), WebSocketImpl: FakeWS, fetchFn: answered(503, body), ...c });
+    t.on("join-err", (e) => errs.push(e.reason));
+    FakeWS.all[0].drop();
+    await settle();
+    assert.deepEqual(errs, [expected]);
+    assert.equal(c.q.length, 0);
+  }
+});
+
+test("limits: a seated phone keeps its direct channel and keeps redialling through a used-up day", async () => {
+  FakeWS.all = []; FakeRTC.all = [];
+  const c = clock(), errs = [];
+  const t = createTransport({ location: loc("/abcd"), WebSocketImpl: FakeWS, RTCPeerConnectionImpl: FakeRTC, fetchFn: answered(503, { reason: "allowance", resetAt: RESET }), ...c });
+  t.on("join-err", (e) => errs.push(e.reason));
+  FakeWS.all[0].open();
+  t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  await flush();
+  FakeRTC.all[0].channel.open();
+  FakeWS.all[0].drop();
+  for (let i = 0; i < 8; i++) { c.fireNext(); FakeWS.all.at(-1).drop(); await settle(); }
+  assert.equal(t.kind, "direct");
+  assert.equal(FakeRTC.all[0].closed, false);
+  assert.deepEqual(errs, []);
+  assert.equal(c.q.length, 1, "still redialling");
+  FakeRTC.all[0].channel.drop(); // now it has only the room service
+  c.fireNext(); for (let i = 0; i < 6; i++) { FakeWS.all.at(-1).drop(); await settle(); c.fireNext(); }
+  assert.equal(errs.at(-1), USED_UP);
+});
+
+/** A seated phone, `direct` or relayed, with what the page hears. */
+async function seated(direct) {
+  const p = directPhone(), errs = [];
+  p.t.on("join-err", (e) => errs.push(e));
+  p.t.emit("join", { code: "ABCD", name: "Ann", token: "tok" });
+  await flush();
+  if (direct) p.pc().channel.open();
+  p.c.q.length = 0;
+  p.events.length = 0;
+  return { ...p, errs };
+}
+const flood = (ws, how) => (how === "frame" ? ws.msg({ t: "error", reason: "too many messages" }) : ws.drop(4029));
+
+test("limits: cut off once: own socket closed at once, one dial after 5 s, nothing shown", async () => {
+  for (const how of ["frame", "close"]) {
+    const { c, ws, events, errs } = await seated(false);
+    const first = ws();
+    flood(first, how);
+    if (how === "frame") { assert.equal(first.closed, true, "without waiting for the close"); first.drop(4029); }
+    assert.deepEqual(events, ["disconnect"], how);
+    assert.deepEqual(errs, []);
+    assert.deepEqual(c.q.map((x) => x.ms), [5000], how);
+    c.fireNext();
+    assert.notEqual(ws(), first);
+    ws().open();
+    assert.deepEqual(events, ["disconnect", "connect"]);
+  }
+});
+
+test("limits: cut off twice within 10 minutes: the reason stays and it stops, until joining by hand", async () => {
+  for (const how of ["frame", "close"]) {
+    const { t, c, ws, errs } = await seated(false);
+    flood(ws(), how);
+    c.fireNext();
+    ws().open();
+    flood(ws(), how);
+    assert.deepEqual(errs, [{ reason: FLOODED, again: true }], how);
+    assert.equal(c.q.filter((x) => x.ms !== 30000).length, 0, "no redial");
+    const dials = FakeWS.all.length;
+    assert.equal(t.setCode("ABCD"), true);
+    assert.equal(FakeWS.all.length, dials + 1);
+    ws().open();
+    flood(ws(), how);
+    assert.equal(errs.length, 1, "a fresh start: the first time again");
+    assert.ok(c.q.some((x) => x.ms === 5000));
+  }
+});
+
+test("limits: a direct channel stays open through both, and its later drop says why", async () => {
+  const { t, c, ws, events, errs, pc } = await seated(true);
+  flood(ws(), "frame");
+  c.fireNext();
+  ws().open();
+  flood(ws(), "close");
+  assert.equal(t.kind, "direct");
+  assert.equal(pc().closed, false);
+  assert.deepEqual(events, [], "the game never noticed");
+  assert.deepEqual(errs, [{ reason: FLOODED, again: false }]);
+  assert.equal(c.q.length, 0);
+  pc().channel.drop();
+  assert.deepEqual(events, ["disconnect"]);
+  assert.deepEqual(errs.at(-1), { reason: FLOODED, again: true });
+  assert.equal(c.q.length, 0, "no redial, no offer");
+});
+
+test("limits: a second cut-off after 10 minutes is a first one again", async () => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    const { c, ws, errs } = await seated(false);
+    flood(ws(), "frame");
+    c.fireNext();
+    ws().open();
+    now += 600_000;
+    flood(ws(), "frame");
+    assert.deepEqual(errs, []);
+    assert.deepEqual(c.q.map((x) => x.ms), [5000]);
+  } finally { Date.now = realNow; }
+});
+
+test("limits: told the allowance is used up, the phone sends only signalling until it reconnects or the day changes", async () => {
+  const realNow = Date.now;
+  let now = 30_000 * 86_400_000 + 1000;
+  Date.now = () => now;
+  try {
+    const { t, ws, c } = await seated(false);
+    ws().msg({ t: "error", reason: BUDGET_REASON });
+    const n = ws().sent.length;
+    t.emit("input", { dx: 1, dy: 0 });
+    t.timeout(1000).emit("ping-rt", () => {});
+    assert.equal(ws().sent.length, n);
+    c.q.length = 0;
+    t.emit("join", { code: "ABCD" });
+    hostOffline(ws);
+    relayHello(ws); // signalling goes on
+    await flush();
+    assert.deepEqual(sentSince(ws, n), ["sig"]);
+    now += 86_400_000;
+    t.emit("input", { dx: 1, dy: 0 });
+    assert.equal(ws().sent.at(-1).frame.ev, "input", "a new UTC day");
+    ws().msg({ t: "error", reason: BUDGET_REASON });
+    ws().drop();
+    c.q.find((x) => x.ms === 500).fn();
+    ws().open();
+    t.emit("input", { dx: 1, dy: 0 });
+    assert.equal(ws().sent.at(-1).frame.ev, "input", "a new connection");
+  } finally { Date.now = realNow; }
+});
+
+test("limits: the used-up reason comes back after a 'connect' that cannot re-join", async () => {
+  const { ws, errs, events, pc } = await seated(true);
+  ws().msg({ t: "error", reason: BUDGET_REASON });
+  errs.length = 0;
+  pc().channel.drop();
+  assert.deepEqual(events, ["connect"]);
+  assert.deepEqual(errs, [{ reason: BUDGET_REASON }]);
+  hostOffline(ws);
+  errs.length = 0;
+  relayHello(ws);
+  assert.deepEqual(errs, [{ reason: BUDGET_REASON }]);
+});
+
+test("limits: used up wins over 'too many messages'", async () => {
+  const { c, ws, errs } = await seated(false);
+  for (let i = 0; i < 2; i++) {
+    ws().msg({ t: "error", reason: BUDGET_REASON });
+    flood(ws(), "frame");
+    if (i === 0) { c.fireNext(); ws().open(); }
+  }
+  assert.deepEqual(errs.at(-1), { reason: BUDGET_REASON, again: true });
+  assert.ok(!errs.some((e) => e.reason === FLOODED));
+});
+
+test("limits: a viewer cut off twice keeps its stream, and hears why when that stream ends", async () => {
+  const { t, c, ws } = watcher();
+  const errs = [], events = [];
+  t.on("join-err", (e) => errs.push(e));
+  t.on("disconnect", () => events.push("disconnect"));
+  ws().open();
+  await flush();
+  FakeRTC.all.at(-1).channel.open();
+  flood(ws(), "frame");
+  c.q.find((x) => x.ms === 5000).fn();
+  ws().open();
+  flood(ws(), "frame");
+  assert.deepEqual(errs, [{ reason: FLOODED, again: false }]);
+  assert.deepEqual(events, []);
+  FakeRTC.all.at(-1).channel.drop();
+  assert.deepEqual(events, ["disconnect"]);
+  assert.deepEqual(errs.at(-1), { reason: FLOODED, again: true });
+});
+
+test("limits: the big-screen page shows a viewer the code gate only when nothing carries the stream", () => {
+  const html = readFileSync(new URL("../platform/client/screen/index.html", import.meta.url), "utf8");
+  const body = html.match(/socket\.on\(MSG\.JOIN_ERR, (\([\s\S]*?\n {4}\})\);/)[1];
+  const run = (arg) => {
+    const gated = [], el = {}, said = [];
+    const $ = (id) => (el[id] ||= { focus() {} });
+    new Function("hosted", "viewer", "socket", "$", "gate", "viewerMsg", "picture", "draw", "watchCode", `return (${body})`)(
+      false, true, { connected: true }, $, (on) => gated.push(on), (s) => said.push(s), { standDown() {} }, () => {}, "ABCD")(arg);
+    return { gated, said };
+  };
+  assert.deepEqual(run({ reason: FLOODED, again: false }), { gated: [], said: [FLOODED] });
+  assert.deepEqual(run({ reason: FLOODED, again: true }).gated, [true]);
+  assert.deepEqual(run({ reason: "no such room" }).gated, [true]);
+});
+
+/** A relayed phone with its monotonic clock held, told "used up" with `left` seconds to go. */
+async function usedUp(left, { open = false } = {}) {
+  FakeWS.all = []; FakeRTC.all = [];
+  const c = clock(), time = { mono: 5000 };
+  const t = createTransport({ location: loc("/ABCD"), WebSocketImpl: FakeWS, RTCPeerConnectionImpl: FakeRTC, nowFn: () => time.mono, ...c });
+  const ws = () => FakeWS.all.at(-1), events = [];
+  t.on("connect", () => { events.push("connect"); t.emit("join", { code: "ABCD" }); });
+  ws().open();
+  await flush();
+  if (open) FakeRTC.all.at(-1).channel.open();
+  events.length = 0;
+  c.q.length = 0;
+  ws().msg({ t: "error", reason: BUDGET_REASON, ...(left !== undefined && { left }) });
+  return { t, c, ws, events, time };
+}
+
+test("limits: used up mutes for the relay's `left` seconds, then 'connect' fires once so the page joins again", async () => {
+  const realNow = Date.now;
+  let date = 30_000 * 86_400_000 + 1000;
+  Date.now = () => date;
+  try {
+    const { t, c, ws, events, time } = await usedUp(60);
+    const n = ws().sent.length;
+    date += 86_400_000; // a phone whose date says tomorrow already
+    time.mono += 59_999;
+    t.emit("input", {});
+    assert.equal(ws().sent.length, n);
+    assert.equal(c.q.length, 1);
+    time.mono += 2001;
+    assert.ok(c.q[0].ms >= 60_000 && c.q[0].ms <= 65_000, `${c.q[0].ms}`);
+    c.fireNext();
+    assert.deepEqual(events, ["connect"]);
+    assert.deepEqual(sentSince(ws, n), ["join"]);
+    assert.equal(c.q.length, 0);
+  } finally { Date.now = realNow; }
+});
+
+test("limits: the end of the mute fires no 'connect' over an open channel, on a later socket or for an old relay", async () => {
+  const direct = await usedUp(60, { open: true });
+  direct.c.fireNext();
+  assert.deepEqual(direct.events, []);
+  const dropped = await usedUp(60);
+  dropped.ws().drop();
+  dropped.c.q.find((x) => x.ms > 5000).fn();
+  assert.deepEqual(dropped.events, []);
+  const old = await usedUp(undefined);
+  assert.equal(old.c.q.length, 0, "until the day changes, as before");
+  const closed = await usedUp(60);
+  closed.t.close();
+  assert.equal(closed.c.q.length, 0, "nothing left pending");
+});
+
+test("phone: while the host is gone only signalling and join go over the relay; the first frames after it is back do too", async () => {
+  const { t, ws } = hosted();
+  ws().open();
+  hostOffline(ws);
+  const n = ws().sent.length;
+  t.emit("input", { dx: 1, dy: 0 });
+  t.emit("action", { id: "a" });
+  t.timeout(1000).emit("ping-rt", () => {});
+  assert.equal(ws().sent.length, n);
+  t.emit("join", { code: "ABCD" });
+  assert.deepEqual(sentSince(ws, n), ["join"]);
+  t.on("connect", () => t.emit("input", { dx: 0, dy: 0 }));
+  relayHello(ws);
+  assert.deepEqual(sentSince(ws, n), ["join", "input"]);
+});
+
+// Remove and Block (2026-12-26): the page closes the line itself on hearing it, and only a press on JOIN AGAIN opens a new one.
+test("close then rejoin: nothing dials and nothing is said; rejoin: a fresh socket, 'connect' again, the direct try anew", () => {
+  const { t, ws, c } = hosted();
+  const seen = /** @type {string[]} */ ([]);
+  for (const ev of ["connect", "disconnect", "join-err"]) t.on(ev, () => seen.push(ev));
+  ws().open();
+  const first = ws();
+  t.close();
+  assert.equal(first.closed, true);
+  assert.equal(t.connected, false);
+  first.msg({ t: "error", reason: "removed" }); first.drop(4001); // what still comes in on the old socket
+  assert.deepEqual([seen, c.q.length, FakeWS.all.length], [["connect"], 0, 1]);
+  t.rejoin();
+  assert.equal(FakeWS.all.length, 2);
+  ws().open();
+  assert.deepEqual(seen, ["connect", "connect"]);
+  assert.equal(t.connected, true);
+});
+
+test("rejoin after the relay itself said 'removed' (the message was lost): dials again", () => {
+  const { t, ws } = hosted();
+  ws().open();
+  ws().msg({ t: "error", reason: "removed" }); // the old socket has not closed yet
+  t.rejoin();
+  assert.equal(FakeWS.all.length, 2);
+  ws().open();
+  assert.equal(t.connected, true);
+});
+
+test("LAN: close disconnects, rejoin connects again (socket.io never does after the server closed it)", () => {
+  const did = /** @type {string[]} */ ([]);
+  const s = { connected: true, on() {}, emit() {}, disconnect() { did.push("disconnect"); this.connected = false; }, connect() { did.push("connect"); this.connected = true; } };
+  const t = createTransport({ location: loc("/controller/", "http:"), io: () => s });
+  t.close(); t.rejoin();
+  assert.deepEqual(did, ["disconnect", "connect"]);
 });

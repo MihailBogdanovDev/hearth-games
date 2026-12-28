@@ -353,3 +353,43 @@ test("a full rally race finishes and returns to pick; switching back to Race res
   assert.equal(humanKarts(g2.st()).length, 2);
   assert.ok(g2.st().karts.every((k) => !("team" in k)));
 });
+
+test("alley character: a team's kart shows the driver's char; a bot team shows the bot's", () => {
+  const g = setup(0, { ...OPTS, mode: "rally" });
+  g.join(1, { char: "silk" }); g.join(2, { char: "riot" }); g.join(3, { bot: true, id: "bot:1", char: "christy" });
+  assert.equal(g.kart("p1").driver, "silk");
+  assert.equal(g.kart("bot:1").driver, "christy");
+});
+
+const down = (g, p) => { g.game.onInput(p, { dx: 0, dy: 1 }); g.game.onInput(p, { dx: 0, dy: 0 }); };
+
+test("alley character: a swap made in Race survives Race -> Rally -> Race, one phone", () => {
+  const g = setup(0);
+  g.ps.push(g.join(1, { char: "silk" }));
+  down(g, g.ps[0]);
+  g.tap(g.ps[0], "brake");
+  assert.equal(g.kart("p1").driver, "christy", "in rally");
+  g.tap(g.ps[0], "brake"); g.tap(g.ps[0], "brake");
+  assert.equal(g.st().pick.mode, undefined);
+  assert.equal(g.kart("p1").driver, "christy");
+});
+
+test("alley character: swaps survive Race -> Rally -> Race, two phones (the co-driver's too)", () => {
+  const g = setup(0);
+  g.ps.push(g.join(1, { char: "silk" }), g.join(2, { char: "riot" }));
+  down(g, g.ps[0]); down(g, g.ps[1]);
+  g.tap(g.ps[0], "brake");
+  assert.equal(g.kart("p1").driver, "christy", "in rally");
+  g.tap(g.ps[0], "brake");
+  assert.equal(g.st().pick.mode, undefined);
+  assert.deepEqual([g.kart("p1").driver, g.kart("p2").driver], ["christy", "ringo"]);
+});
+
+test("alley character: a swap made in Rally survives Rally -> Race", () => {
+  const g = setup(0, { ...OPTS, mode: "rally" });
+  g.ps.push(g.join(1, { char: "silk" }), g.join(2, { char: "riot" }));
+  down(g, g.ps[0]);
+  g.tap(g.ps[0], "brake");
+  assert.equal(g.st().pick.mode, undefined);
+  assert.deepEqual([g.kart("p1").driver, g.kart("p2").driver], ["christy", "riot"]);
+});
