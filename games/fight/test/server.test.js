@@ -645,7 +645,7 @@ test("harness lag: a side's late intents (simMatch delay) never cross into the n
   // a: round 1 walks in and mashes PUNCH (b stands still, so it is KO'd); from round 2 on it sends nothing at all
   const a = (v, tick) => {
     if (round >= 2) { if (xs.length < 60) xs.push(`${v.me.x}:${v.me.state}`); return {}; }
-    const d = v.opp.x - v.me.x; return Math.abs(d) > 0.9 ? { stick: { x: Math.sign(d), y: 0 } } : { stick: { x: 1, y: 0 }, press: tick % 3 ? undefined : { button: "punch", dx: 0, dy: 0 } };
+    const d = v.opp.x - v.me.x; return Math.abs(d) > 1.2 ? { stick: { x: Math.sign(d), y: 0 } } : { stick: { x: 1, y: 0 }, press: tick % 3 ? undefined : { button: "punch", dx: 0, dy: 0 } };
   };
   simMatch({ id: "A", char: "ringo" }, { id: "B", char: "ringo" }, () => 0.5, 2, { drive: { a, b: () => ({}) }, delay: { a: 20 }, onEvent: (e) => { if (e.t === "round") round = e.round; } });
   assert.ok(xs.length >= 40, `round 2 views: ${xs.length}`);

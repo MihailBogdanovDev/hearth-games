@@ -5,7 +5,7 @@
 // All directions are in the fighter's own frame, metres: +z toward the opponent, +y up, -x his right (the hand's side). `hand` is measured from the right shoulder.
 import { movesOf } from "../moves.js";
 import { CAST } from "../cast.js";
-import { PUSH_W } from "../fighter.js";
+import { HIT_W } from "../fighter.js";
 
 /** Who carries it. @param {string} char */
 export const hasCane = (char) => char === "silk";
@@ -228,7 +228,7 @@ export function fitReach(h, shoulder, limit) {
  * @param {string} char @param {string} move @param {number} gap centre to centre @param {number} [past] */
 export const tipLimit = (char, move, gap, past = 0) => {
   const m = /** @type {Record<string, any>} */ (movesOf(char))[move];
-  return Math.min(PUSH_W / 2 + (m?.reach ?? 1) * (/** @type {Record<string, any>} */ (CAST)[char]?.reach ?? 1) + 0.12, Math.max(0.55, gap - 0.14)) + past;
+  return Math.min(HIT_W / 2 + (m?.reach ?? 1) * (/** @type {Record<string, any>} */ (CAST)[char]?.reach ?? 1) + 0.12, Math.max(0.55, gap - 0.14)) + past;
 };
 
 /** Silk's shoulder above the mat in the fighting stance, m. */

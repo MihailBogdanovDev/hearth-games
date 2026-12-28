@@ -4,7 +4,7 @@
 
 import { movesOf } from "./moves.js";
 import { CAST } from "./cast.js";
-import { hurt, blockHit, startPush, actionable, BLOCK_CURVE, STAGE_HALF, PUSH_W } from "./fighter.js";
+import { hurt, blockHit, startPush, actionable, BLOCK_CURVE, STAGE_HALF, HIT_W } from "./fighter.js";
 
 export const SCALE = [1, 1, 0.8]; // then -0.1 per hit, floor 0.3
 export const JUGGLE_MAX = 3;
@@ -45,12 +45,12 @@ export function hitbox(f) {
   const m = movesOf(f.char)[/** @type {MoveId} */ (f.move)];
   if (m.stance || m.proj) return null;
   const reach = m.reach * CAST[f.char].reach;
-  const edge = f.x + f.facing * PUSH_W / 2, far = edge + f.facing * reach;
+  const edge = f.x + f.facing * HIT_W / 2, far = edge + f.facing * reach;
   return { x0: Math.min(edge, far), x1: Math.max(edge, far), y0: f.y, y1: f.y + BODY_H };
 }
 
 /** @param {Fighter} f @returns {Box} */
-export function hurtbox(f) { return { x0: f.x - PUSH_W / 2, x1: f.x + PUSH_W / 2, y0: f.y, y1: f.y + BODY_H }; }
+export function hurtbox(f) { return { x0: f.x - HIT_W / 2, x1: f.x + HIT_W / 2, y0: f.y, y1: f.y + BODY_H }; }
 
 /** @param {Box} a @param {Box} b */
 export function overlaps(a, b) { return a.x0 <= b.x1 + EPS && b.x0 <= a.x1 + EPS && a.y0 <= b.y1 + EPS && b.y0 <= a.y1 + EPS; }

@@ -146,7 +146,7 @@ test("air attacks land into land state; AIR_P in the air", () => {
 });
 
 test("pushboxes never overlap and walls clamp at ±4.5", () => {
-  const [a, b] = mk(-0.2, 0.2); // starts overlapping
+  const [a, b] = mk(-0.4, 0.4); // starts overlapping
   stick(a, 1, 0, 0);
   run(a, b, 0, 60, () => assert.ok(Math.abs(a.x - b.x) >= PUSH_W - 1e-9));
   const [c, d] = mk(3, 4.4); stick(c, 1, 0, 0); stick(d, 1, 0, 0);
@@ -170,9 +170,9 @@ function landing(ax, bx, m = 1, swap = false) {
 }
 
 test("landing on a standing body: the lander leaves over a few ticks, on the same side as before, the other stays", () => {
-  assert.equal(SEPARATE, 0.2);
+  assert.equal(SEPARATE, 0.35);
   // [lander, standing, where the lander ends]: on top, either side of the middle, both walls (also from the wall side of a body near it)
-  for (const [ax, bx, end] of [[0, 0, -0.6], [0.1, 0, 0.6], [-0.1, 0, -0.6], [4.5, 4.5, 3.9], [4.45, 4.4, 3.8], [4.4, 4.5, 3.9], [4.5, 4.0, 3.4], [-4.5, -4.5, -3.9], [-4.5, -4.0, -3.4]]) {
+  for (const [ax, bx, end] of [[0, 0, -1.1], [0.1, 0, 1.1], [-0.1, 0, -1.1], [4.5, 4.5, 3.4], [4.45, 4.4, 3.3], [4.4, 4.5, 3.4], [4.5, 4.0, 2.9], [-4.5, -4.5, -3.4], [-4.5, -4.0, -2.9]]) {
     const at = `${ax} on ${bx}`, trail = landing(ax, bx);
     for (const [i, [a, b]] of trail.entries()) {
       assert.ok(Math.abs(b - bx) < 1e-9, `${at}: the standing body moved to ${b}`);
@@ -190,9 +190,9 @@ test("landing on a standing body: the lander leaves over a few ticks, on the sam
 
 test("bodies in each other with nobody landing (a launched body came down) each take half; a wall's share goes to the other", () => {
   const [a, b] = mk(-0.1, 0.1);
-  part(a, b); assert.ok(Math.abs(a.x - -0.2) < 1e-9 && Math.abs(b.x - 0.2) < 1e-9, `${a.x} ${b.x}`);
+  part(a, b); assert.ok(Math.abs(a.x - -0.275) < 1e-9 && Math.abs(b.x - 0.275) < 1e-9, `${a.x} ${b.x}`);
   run(a, b, 0, 3); assert.ok(Math.abs(b.x - a.x - PUSH_W) < 1e-9);
-  const [c, d] = mk(4.3, 4.5); run(c, d, 0, 4); assert.equal(d.x, STAGE_HALF); assert.ok(Math.abs(c.x - 3.9) < 1e-9);
+  const [c, d] = mk(4.3, 4.5); run(c, d, 0, 4); assert.equal(d.x, STAGE_HALF); assert.ok(Math.abs(c.x - 3.4) < 1e-9);
   const [e, f] = mk(0, 0); run(e, f, 0, 4); assert.ok(Math.abs(e.x + PUSH_W / 2) < 1e-9 && Math.abs(f.x - PUSH_W / 2) < 1e-9);
 });
 
@@ -223,13 +223,13 @@ function bothJump(px, qx, pj, qj, seat) {
 test("both land on the same tick: each takes half, the one at the wall stays there, and the seat makes no difference", () => {
   const same = (got, want, at) => assert.ok(Math.abs(got[0] - want[0]) < 1e-9 && Math.abs(got[1] - want[1]) < 1e-9, `${at}: ${got}, wanted ${want}`);
   for (const seat of ["a", "b"]) for (const m of [1, -1]) {
-    same(bothJump(m * 4.5, m * 2.9, 0, m, seat), [m * 4.5, m * 3.9], `cornered, seat ${seat}, mirror ${m}`);
-    same(bothJump(m * -1.6, m * 1.6, m, -m, seat), [m * -0.3, m * 0.3], `both forward, seat ${seat}, mirror ${m}`);
+    same(bothJump(m * 4.5, m * 2.4, 0, m, seat), [m * 4.5, m * 3.4], `cornered, seat ${seat}, mirror ${m}`);
+    same(bothJump(m * -2.1, m * 2.1, m, -m, seat), [m * -0.55, m * 0.55], `both forward, seat ${seat}, mirror ${m}`);
   }
 });
 
 test("a gap one rounding step short of PUSH_W at a wall is no reason to pass through the other", () => {
-  const x = 3.9000000000000017;
+  const x = 3.4000000000000017;
   const trail = landing(4.5, x);
   assert.ok(trail.every(([a, b]) => a === 4.5 && b === x), `${trail.at(-1)}`);
   const [a, b] = mk(x, 4.5); stick(b, -1, 0, 0); run(a, b, 0, 1);
@@ -241,13 +241,13 @@ test("a gap one rounding step short of PUSH_W at a wall is no reason to pass thr
 test("a lander hit on the wall side while crossing out keeps its knockback", () => {
   const [a, b] = mk(4.5, 4.0);
   Object.assign(a, { state: "air", airT: JUMP.air - 1, y: 0.3, facing: -1 });
-  run(a, b, 0, 1); assert.ok(Math.abs(a.x - 4.3) < 1e-9, `crossing: ${a.x}`);
+  run(a, b, 0, 1); assert.ok(Math.abs(a.x - 4.15) < 1e-9, `crossing: ${a.x}`);
   hurt(a, { stun: 20, knockback: 0.5 }); run(a, b, 1, 1);
-  assert.ok(a.x > 4.3 + 1e-9, `pushed back: ${a.x}`);
+  assert.ok(a.x > 4.15 + 1e-9, `pushed back: ${a.x}`);
 });
 
 test("walking into a standing body stops at the pushbox, as before", () => {
-  const [a, b] = mk(-0.7, 0); stick(a, 1, 0, 0); run(a, b, 0, 30);
+  const [a, b] = mk(-1.2, 0); stick(a, 1, 0, 0); run(a, b, 0, 30);
   assert.equal(b.x, 0); assert.ok(Math.abs(a.x - -PUSH_W) < 1e-9);
 });
 
@@ -315,7 +315,7 @@ test("a push glides over six ticks, fast first, then stops", () => {
 });
 
 test("a glide stops at the pushbox and at MAX_GAP, like walking", () => {
-  const [a, b] = mk(-1, 0); startPush(a, 1); run(a, b, 0, 6); assert.ok(Math.abs(a.x - -PUSH_W) < 1e-9);
+  const [a, b] = mk(-1.5, 0); startPush(a, 1); run(a, b, 0, 6); assert.ok(Math.abs(a.x - -PUSH_W) < 1e-9);
   const [c, d] = mk(-2.5, 2.3); startPush(c, -1); run(c, d, 0, 6); assert.ok(Math.abs(d.x - c.x - MAX_GAP) < 1e-9);
 });
 
@@ -326,7 +326,7 @@ test("atWall comes from where the body ended: held back by MAX_GAP short of the 
 
 test("two glides on one tick do not depend on the order: swapped and mirrored, same result", () => {
   // [x of a, push of a, x of b, push of b]: apart at MAX_GAP, into each other, one following the other, at a wall
-  for (const [ax, ad, bx, bd] of [[-2.4, -1, 2.4, 1], [-0.4, 1, 0.4, -1], [-0.5, 1.5, 0.5, 0.15], [3.7, 1, 4.4, 1], [-2.5, -1, 2.3, 0.15]]) {
+  for (const [ax, ad, bx, bd] of [[-2.4, -1, 2.4, 1], [-0.7, 1, 0.7, -1], [-0.8, 1.5, 0.8, 0.15], [3.2, 1, 4.4, 1], [-2.5, -1, 2.3, 0.15]]) {
     const [a, b] = mk(ax, bx), [c, d] = mk(ax, bx), [e, f] = mk(-ax, -bx);
     for (const [p, q] of [[a, ad], [b, bd], [c, ad], [d, bd]]) startPush(p, q);
     startPush(e, -ad); startPush(f, -bd);

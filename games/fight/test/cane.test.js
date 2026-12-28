@@ -11,7 +11,7 @@ const { soundsFor } = await import("../screen/sfx.js");
 const { CLIPS_NEEDED, clipOfMove, poseFor } = await import("../screen/anim3d.js");
 const { MOVES, movesOf } = await import("../moves.js");
 const { CHARS, CAST } = await import("../cast.js");
-const { PUSH_W } = await import("../fighter.js");
+const { HIT_W } = await import("../fighter.js");
 
 const len = (/** @type {number[]} */ v) => Math.hypot(...v);
 
@@ -99,7 +99,7 @@ test("the arm solve: the palm is on the shaft in every frame of every move, bone
 });
 
 test("the tip's limit: the end of the hit box in the open, the opponent's body up close; a skin without the arm gets no cane", () => {
-  const box = PUSH_W / 2 + movesOf("silk").L1.reach * CAST.silk.reach;
+  const box = HIT_W / 2 + movesOf("silk").L1.reach * CAST.silk.reach;
   assert.ok(Math.abs(tipLimit("silk", "L1", 9) - box - 0.12) < 1e-9);
   assert.ok(tipLimit("silk", "L1", 1) < 1);
   assert.equal(createCane(new THREE.Group(), new THREE.Group()), null);

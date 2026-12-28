@@ -19,7 +19,7 @@ export const LEVELS = Object.freeze({
 /** a bot leading by more than `lead` (of full HP) guards `blockDrop` less often */
 export const RUBBER = Object.freeze({ lead: 0.4, blockDrop: 0.15 });
 
-const PUSH = 0.6; // pushbox width: a strike lands when centre distance <= PUSH + reach
+const PUSH = 0.6; // = fighter.js HIT_W: a strike lands when centre distance <= PUSH + reach
 /** ticks every bot books for the "proj" action, thrower or not: a thrown special's 12 + 2 + 16 */
 const PROJ_TICKS = 30;
 const ENDERS = new Set(["L3", "SWEEP", "RUSH"]); // -11 / -8 / -8 on block (L3 per R37): the ones a bot can punish, and every risky special

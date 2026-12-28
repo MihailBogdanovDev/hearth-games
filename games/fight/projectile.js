@@ -3,7 +3,7 @@
 // The server spawns one when a move with `proj` reaches its first active tick. Hits go through hit.js applyHit.
 
 import { movesOf, PROJ_SPEED, TICK } from "./moves.js";
-import { PUSH_W, STAGE_HALF } from "./fighter.js";
+import { HIT_W, STAGE_HALF } from "./fighter.js";
 import { applyHit, hurtable, hurtbox, overlaps } from "./hit.js";
 
 export const PROJ_Y = 0.6;    // R16: a jump clears it for most of its arc
@@ -17,7 +17,7 @@ export const PROJ_HALF = 0.15; // half width and half height of the prop
  * @returns {Projectile|null} null while the owner's is still alive, or when the owner has nothing to throw */
 export function spawn(list, owner, tick, move) {
   if (!movesOf(owner.char)[move].proj || list.some((p) => p.owner === owner.id)) return null;
-  const p = { x: owner.x + owner.facing * PUSH_W / 2, y: PROJ_Y, dir: owner.facing, owner: owner.id, born: tick, move };
+  const p = { x: owner.x + owner.facing * HIT_W / 2, y: PROJ_Y, dir: owner.facing, owner: owner.id, born: tick, move };
   list.push(p);
   return p;
 }

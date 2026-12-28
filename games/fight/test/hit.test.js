@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFighter, startMove, stepFighter, glide as slide, part, hurt, blockHit, actionable, STAGE_HALF, PUSH_W } from "../fighter.js";
+import { createFighter, startMove, stepFighter, glide as slide, part, hurt, blockHit, actionable, STAGE_HALF, HIT_W, PUSH_W } from "../fighter.js";
 import { MOVES, movesOf } from "../moves.js";
+import { CAST } from "../cast.js";
 import { resolve, hitbox, hurtbox, regenGuard, applyHit, applyDamage, SCALE, GUARD_MAX, TECH_PUSH, CRUSH_TICKS, ULT_BLOCK_ADV } from "../hit.js";
 
 const mk = (gap = 1.35, ca = "ringo", cb = "ringo") => [
@@ -16,10 +17,10 @@ function step(a, b, t) { slide(a, b); stepFighter(a, b, t); stepFighter(b, a, t)
 function glide(a, b, n) { const out = []; for (let t = 1; t <= n; t++) for (const e of step(a, b, t)) out.push([t, e]); return out; }
 
 test("jab hits in range 0.75 from pushbox edge, misses at 0.8", () => {
-  let [a, b] = mk(PUSH_W + 0.75);
+  let [a, b] = mk(HIT_W + 0.75);
   active(a, "L1");
   assert.deepEqual(types(resolve(a, b, 10)).slice(0, 1), ["hit"]);
-  [a, b] = mk(PUSH_W + 0.8);
+  [a, b] = mk(HIT_W + 0.8);
   active(a, "L1");
   assert.deepEqual(resolve(a, b, 10), []);
   assert.equal(b.hpNow, 1000);
@@ -27,7 +28,7 @@ test("jab hits in range 0.75 from pushbox edge, misses at 0.8", () => {
 });
 
 test("reach is scaled by the animal's reach", () => {
-  const [a, b] = mk(PUSH_W + 0.8, "dart"); // dart reach 1.1 -> 0.825
+  const [a, b] = mk(HIT_W + 0.8, "dart"); // dart reach 1.1 -> 0.825
   active(a, "L1");
   assert.equal(types(resolve(a, b, 10))[0], "hit");
 });
@@ -241,10 +242,17 @@ test("counter stance reverses a strike for 120, whiffed counter recovers 14", ()
 });
 
 test("blocked hit pushes attacker back 0.15 (all of it when defender is at the wall)", () => {
-  const [a, b] = mk(1.0); b.block = true; active(a, "L1");
-  resolve(a, b, 10); assert.equal(a.x, 0); glide(a, b, 2); near(a.x, -0.12); glide(a, b, 1); near(a.x, -0.15); assert.equal(b.x, 1.0); assert.equal(a.push, null);
-  const [c, d] = mk(1.0); c.x = STAGE_HALF - 1.0; d.x = STAGE_HALF; d.block = true; active(c, "L1");
-  resolve(c, d, 10); glide(c, d, 3); assert.ok(Math.abs(c.x - (STAGE_HALF - 1.15)) < 1e-9); assert.equal(d.x, STAGE_HALF);
+  const [a, b] = mk(1.2); b.block = true; active(a, "L1");
+  resolve(a, b, 10); assert.equal(a.x, 0); glide(a, b, 2); near(a.x, -0.12); glide(a, b, 1); near(a.x, -0.15); assert.equal(b.x, 1.2); assert.equal(a.push, null);
+  const [c, d] = mk(1.2); c.x = STAGE_HALF - 1.2; d.x = STAGE_HALF; d.block = true; active(c, "L1");
+  resolve(c, d, 10); glide(c, d, 3); assert.ok(Math.abs(c.x - (STAGE_HALF - 1.35)) < 1e-9); assert.equal(d.x, STAGE_HALF);
+});
+
+test("bodies stop PUSH_W apart, wider than the strike box, and every close move of every animal still lands from there", () => {
+  assert.ok(PUSH_W > HIT_W);
+  for (const char of Object.keys(CAST)) for (const id of ["L1", "L2", "L3", "H", "UP", "SWEEP", "GRAB", "ULT"]) {
+    assert.ok(HIT_W + movesOf(char)[id].reach * CAST[char].reach >= PUSH_W + 0.02, `${char} ${id}`);
+  }
 });
 
 test("ULT on block chips 20 % and crushes guard", () => {
@@ -340,7 +348,7 @@ test("whiffed counter: stance leaves the fighter busy for 4 + 10 + 14 ticks", ()
 });
 
 test("silk's cane: L1 lands where snaps' misses, and its first active tick is 4", () => {
-  const gap = PUSH_W + 1.0;
+  const gap = HIT_W + 1.0;
   let [a, b] = mk(gap, "snaps");
   active(a, "L1");
   assert.deepEqual(resolve(a, b, 10), []);

@@ -8,7 +8,7 @@ import { CAST } from "../cast.js";
 
 const PX = 100;          // px per metre
 const BODY_H = 1.6;      // = hit.js BODY_H
-const PUSH_W = 0.6;      // = fighter.js PUSH_W
+const PUSH_W = 0.6;      // = fighter.js HIT_W
 
 /** @param {CanvasRenderingContext2D} g @param {number} w @param {number} h @param {any} s broadcast state */
 export function drawDebug(g, w, h, s) {

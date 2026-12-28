@@ -9,14 +9,17 @@ import { CAST } from "./cast.js";
 
 export const STAGE_HALF = 4.5;
 export const MAX_GAP = 5.0;
-export const PUSH_W = 0.6;
+/** How close two bodies on the mat can stand, centre to centre (m): the skins are about this wide, so nobody stands inside the other. */
+export const PUSH_W = 1.1;
+/** The width strikes are measured on (m): reach starts at its edge. Less than PUSH_W, as an arm starts inside the coat. */
+export const HIT_W = 0.6;
 /** Bodies standing in each other (a jump landed on a body) come apart by at most this much a tick (m): what is seen is what can be hit. */
-export const SEPARATE = 0.2;
+export const SEPARATE = 0.35;
 export const WALK_F = 1.4;
 export const WALK_B = 1.1;
 export const DASH = Object.freeze({ ticks: 10, dist: 1.5 });
 export const HOP = Object.freeze({ ticks: 10, dist: 1.2, invuln: Object.freeze([1, 4]) });
-export const JUMP = Object.freeze({ pre: 3, air: 16, land: 2, apex: 1.2, dist: 1.6 });
+export const JUMP = Object.freeze({ pre: 3, air: 16, land: 2, apex: 1.2, dist: 2.1 });
 /** A SPECIAL this early in a jump (air ticks) still gives the upward one (docs/42 §3): with the prejump, 6 ticks from the stick going up. */
 export const AIR_UP_TICKS = 3;
 export const BLOCK_STALE_TICKS = 90;
